@@ -31,9 +31,13 @@
   };
 
   // Elements
-  const heroSection = document.getElementById("heroSection");
+  const stepperNav = document.getElementById("stepperNav");
   const stepperItems = document.querySelectorAll(".stepper-item");
   const errorBanner = document.getElementById("errorBanner");
+
+  const howOpenBtn = document.getElementById("howOpenBtn");
+  const howDialog = document.getElementById("howDialog");
+  const howCloseBtn = document.getElementById("howCloseBtn");
 
   const photoInput = document.getElementById("photoInput");
   const dropzone = document.getElementById("dropzone");
@@ -67,7 +71,6 @@
   const approvedThumbImg = document.getElementById("approvedThumbImg");
   const approvedSummaryText = document.getElementById("approvedSummaryText");
   const tintedBtns = document.querySelectorAll("[data-tinted]");
-  const step3BaseTubesStrip = document.getElementById("step3BaseTubesStrip");
   const generateBtn = document.getElementById("generateBtn");
 
   // Progress elements
@@ -80,8 +83,6 @@
   const resultStats = document.getElementById("resultStats");
   const downloadPdfBtn = document.getElementById("downloadPdfBtn");
   const viewPdfBtn = document.getElementById("viewPdfBtn");
-  const tryAnotherBtn = document.getElementById("tryAnotherBtn");
-  const backToPrintBtn = document.getElementById("backToPrintBtn");
 
   const tabBtns = document.querySelectorAll(".tab-btn");
   const panelPainted = document.getElementById("panelPainted");
@@ -116,6 +117,19 @@
     });
   }
 
+  // How It Works Modal
+  howOpenBtn.addEventListener("click", () => {
+    if (typeof howDialog.showModal === "function") {
+      howDialog.showModal();
+    } else {
+      howDialog.setAttribute("open", "");
+    }
+  });
+  howCloseBtn.addEventListener("click", () => howDialog.close());
+  howDialog.addEventListener("click", (e) => {
+    if (e.target === howDialog) howDialog.close();
+  });
+
   function revokeUrl(url) {
     if (url && url.startsWith("blob:")) {
       try {
@@ -145,10 +159,10 @@
     errorBanner.classList.remove("hidden");
   }
 
-  function setLiveStatus(mode, text) {
-    liveStatusPill.classList.toggle("is-updating", mode === "updating");
-    liveStatusPill.classList.toggle("is-ready", mode === "ready");
+  // Show floating status pill ONLY while computing — disappear cleanly when ready
+  function setLiveUpdating(isUpdating, text = "Atualizando…") {
     liveStatusText.textContent = text;
+    liveStatusPill.classList.toggle("hidden", !isUpdating);
   }
 
   function setProgress(pct, msg) {
@@ -160,10 +174,11 @@
 
   function updateStepper(activeStep) {
     const hasPhoto = Boolean(state.sourceImg);
+    stepperNav.classList.toggle("hidden", !hasPhoto && activeStep === 1);
     stepperItems.forEach((btn) => {
       const s = parseInt(btn.dataset.step, 10);
-      const isCurrent = s === activeStep;
-      const isDone = hasPhoto && s < activeStep;
+      const isCurrent = s === activeStep && state.step <= 3;
+      const isDone = hasPhoto && (state.step > 3 || s < activeStep);
       btn.classList.toggle("active", isCurrent);
       btn.classList.toggle("done", isDone);
       btn.disabled = s > 1 && !hasPhoto;
@@ -176,7 +191,6 @@
     state.step = stepNum;
     showError("");
 
-    heroSection.classList.toggle("hero-compact", stepNum > 1);
     step1Section.classList.toggle("hidden", stepNum !== 1);
     step2Section.classList.toggle("hidden", stepNum !== 2);
     step3Section.classList.toggle("hidden", stepNum !== 3);
@@ -190,12 +204,7 @@
     }
 
     if (scrollTop) {
-      if (stepNum <= 3) {
-        window.scrollTo({ top: 0, behavior: "smooth" });
-      } else {
-        const target = stepNum === 4 ? progressSection : resultsSection;
-        target.scrollIntoView({ behavior: "smooth", block: "start" });
-      }
+      window.scrollTo({ top: 0, behavior: "smooth" });
     }
   }
 
@@ -213,7 +222,7 @@
 
   function updateApprovedSummary() {
     const colCount = state.hasPaintedPreview ? state.lastPreviewPaletteCount : state.nColors;
-    approvedSummaryText.textContent = `Paleta de ${colCount} cores`;
+    approvedSummaryText.textContent = `${colCount} cores`;
     if (state.hasPaintedPreview && livePaintedCanvas.width > 0) {
       state.approvedThumbUrl = livePaintedCanvas.toDataURL("image/jpeg", 0.9);
       approvedThumbImg.src = state.approvedThumbUrl;
@@ -222,20 +231,14 @@
     }
   }
 
-  function renderBaseTubesInto(container) {
-    if (!container) return;
-    container.innerHTML = "";
+  function renderBaseTubes() {
+    baseTubesStrip.innerHTML = "";
     state.basePigments.forEach((p) => {
       const pill = document.createElement("span");
       pill.className = "tube-pill";
       pill.innerHTML = `<span class="tube-dot" style="background:${p.swatch_hex}"></span>${p.name_pt}`;
-      container.appendChild(pill);
+      baseTubesStrip.appendChild(pill);
     });
-  }
-
-  function renderAllBaseTubes() {
-    renderBaseTubesInto(step3BaseTubesStrip);
-    renderBaseTubesInto(baseTubesStrip);
   }
 
   function ensureWorker() {
@@ -246,14 +249,14 @@
       state.previewInFlight = false;
       state.pendingPreview = null;
       state.workerPhotoKey = null;
+      setLiveUpdating(false);
       if (state.busyFinal) {
         state.busyFinal = false;
         generateBtn.disabled = false;
         goToStep(3);
       }
       showError(
-        (ev && ev.message) ||
-          "Ocorreu um erro ao processar a imagem no navegador. Tente novamente."
+        (ev && ev.message) || "Não foi possível processar a foto. Tente novamente."
       );
       try {
         worker.terminate();
@@ -271,7 +274,7 @@
 
     if (msg.type === "config") {
       state.basePigments = msg.basePigments || [];
-      renderAllBaseTubes();
+      renderBaseTubes();
       return;
     }
 
@@ -284,7 +287,7 @@
 
     if (msg.type === "previewError") {
       state.previewInFlight = false;
-      setLiveStatus("ready", "Tente ajustar novamente");
+      setLiveUpdating(false);
       flushPendingPreview();
       return;
     }
@@ -311,8 +314,9 @@
         liveCompareHandle.classList.remove("hidden");
         renderLivePalette(msg.paletteHexes || []);
 
-        const secs = (msg.durationMs / 1000).toFixed(1).replace(".", ",");
-        setLiveStatus("ready", `${msg.nColors} cores · ${secs}s`);
+        if (!state.pendingPreview) {
+          setLiveUpdating(false);
+        }
 
         if (state.step === 3) {
           updateApprovedSummary();
@@ -331,7 +335,7 @@
       state.busyFinal = false;
       generateBtn.disabled = false;
       goToStep(3);
-      showError(msg.error || "Não foi possível gerar a pintura. Tente novamente.");
+      showError(msg.error || "Não foi possível gerar o PDF. Tente novamente.");
       return;
     }
 
@@ -357,13 +361,12 @@
       const dot = document.createElement("span");
       dot.className = "live-swatch";
       dot.style.background = hex;
-      dot.title = `Cor ${idx + 1} (${hex})`;
+      dot.title = `Cor ${idx + 1}`;
       livePaletteStrip.appendChild(dot);
     });
     livePaletteWrap.classList.remove("hidden");
   }
 
-  // Render rotated image to canvas (browsers auto-apply EXIF orientation on HTMLImageElement)
   function extractWorkingRgb(img, deg, maxDim, includeDataUrl = true) {
     const normDeg = ((deg % 360) + 360) % 360;
     const swap = normDeg === 90 || normDeg === 270;
@@ -406,7 +409,7 @@
 
   function requestLivePreview(forceImage = false) {
     if (!state.sourceImg || state.busyFinal) return;
-    setLiveStatus("updating", state.hasPaintedPreview ? "Atualizando prévia..." : "Gerando prévia...");
+    setLiveUpdating(true, state.hasPaintedPreview ? "Atualizando…" : "Gerando prévia…");
 
     if (state.previewInFlight) {
       state.pendingPreview = {
@@ -479,7 +482,7 @@
   function handleSelectedFile(file) {
     if (!file) return;
     if (file.type && !file.type.startsWith("image/")) {
-      showError("Por favor, escolha um arquivo de imagem (JPG, PNG ou WebP).");
+      showError("Escolha um arquivo de imagem.");
       return;
     }
     showError("");
@@ -503,7 +506,7 @@
       revokeUrl(objUrl);
       state.sourceUrl = null;
       state.sourceImg = null;
-      showError("Não foi possível abrir essa imagem. Tente JPG, PNG ou WebP.");
+      showError("Não foi possível abrir essa imagem.");
     };
     img.src = objUrl;
   }
@@ -545,12 +548,11 @@
     requestLivePreview(true);
   });
 
-  // Painting Control (Step 2) — single control for color count
   colorsSlider.addEventListener("input", () => {
     state.nColors = parseInt(colorsSlider.value, 10);
     colorsValue.textContent = `${state.nColors} cores`;
     clearTimeout(state.sliderDebounceTimer);
-    setLiveStatus("updating", "Atualizando prévia...");
+    setLiveUpdating(true, "Atualizando…");
     state.sliderDebounceTimer = setTimeout(() => {
       requestLivePreview(false);
     }, 130);
@@ -565,7 +567,6 @@
     goToStep(2);
   });
 
-  // Output / Print Controls (Step 3)
   tintedBtns.forEach((btn) => {
     btn.addEventListener("click", () => {
       tintedBtns.forEach((b) => b.classList.remove("active"));
@@ -574,10 +575,9 @@
     });
   });
 
-  // Run full high-res 3-page A3 Vector PDF generation
   generateBtn.addEventListener("click", () => {
     if (!state.sourceImg || state.busyFinal) {
-      if (!state.sourceImg) showError("Escolha uma foto antes de gerar a pintura.");
+      if (!state.sourceImg) showError("Escolha uma foto primeiro.");
       return;
     }
 
@@ -585,10 +585,11 @@
     state.busyFinal = true;
     state.pendingPreview = null;
     clearTimeout(state.sliderDebounceTimer);
+    setLiveUpdating(false);
     generateBtn.disabled = true;
 
     goToStep(4);
-    setProgress(5, "Preparando a imagem em alta resolução...");
+    setProgress(5, "Preparando imagem");
 
     setTimeout(() => {
       try {
@@ -621,7 +622,7 @@
         state.busyFinal = false;
         generateBtn.disabled = false;
         goToStep(3);
-        showError((err && err.message) || "Erro ao preparar a foto. Tente outra imagem.");
+        showError((err && err.message) || "Erro ao preparar a foto.");
       }
     }, 40);
   });
@@ -634,7 +635,7 @@
     if (areaPct >= 10) return "Bastante tinta";
     if (areaPct >= 4.5) return "Quantidade média";
     if (areaPct >= 1.8) return "Pequena porção";
-    return "Apenas detalhes";
+    return "Detalhes";
   }
 
   function renderResults(data) {
@@ -653,11 +654,10 @@
     state.resultUrls = { painted: paintedUrl, outline: outlineUrl, pdf: pdfUrl };
 
     const m = data.meta;
-    const orient = m.isLandscape ? "A3 Paisagem" : "A3 Retrato";
     const wCm = (m.canvasWMm / 10).toFixed(1).replace(".", ",");
     const hCm = (m.canvasHMm / 10).toFixed(1).replace(".", ",");
-    resultHeading.textContent = `Pintura por Número · ${m.nColors} cores`;
-    resultStats.textContent = `${m.nRegions} áreas numeradas · ${orient} (${wCm} × ${hCm} cm) · PDF ${m.pdfSizeKb} KB`;
+    resultHeading.textContent = "PDF pronto";
+    resultStats.textContent = `${m.nColors} cores · 3 páginas · A3 (${wCm} × ${hCm} cm)`;
 
     downloadPdfBtn.href = pdfUrl;
     downloadPdfBtn.download = m.filename;
@@ -706,7 +706,6 @@
     goToStep(5);
   }
 
-  // Final Result Viewer Tabs
   function activateTab(name) {
     tabBtns.forEach((b) => {
       const on = b.dataset.tab === name;
@@ -739,12 +738,4 @@
   compareRange.addEventListener("input", () =>
     setCompareSplit(parseInt(compareRange.value, 10))
   );
-
-  tryAnotherBtn.addEventListener("click", () => {
-    goToStep(2);
-  });
-
-  backToPrintBtn.addEventListener("click", () => {
-    goToStep(3);
-  });
 })();
