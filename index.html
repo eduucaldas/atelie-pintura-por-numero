@@ -184,8 +184,46 @@
       <!-- Print Options -->
       <div class="card print-card">
         <div class="field-group">
-          <span class="field-label">Fundo da página 1</span>
-          <div class="segmented" role="group" aria-label="Fundo da página 1">
+          <span class="field-label">Tamanho da tela (cm)</span>
+          <div id="canvasPresetRow" class="chip-row" role="group" aria-label="Tamanhos padrão de tela">
+            <button type="button" class="chip-btn active" data-short="30" data-long="40">40×30</button>
+            <button type="button" class="chip-btn" data-short="40" data-long="50">50×40</button>
+            <button type="button" class="chip-btn" data-short="50" data-long="70">70×50</button>
+            <button type="button" class="chip-btn" data-short="60" data-long="80">80×60</button>
+          </div>
+          <div class="dim-inputs">
+            <label class="dim-field">
+              <span>Largura</span>
+              <div class="dim-input-wrap">
+                <input id="canvasWidthInput" type="number" inputmode="decimal" min="15" max="150" step="1" value="40" />
+                <span class="dim-unit">cm</span>
+              </div>
+            </label>
+            <span class="dim-sep" aria-hidden="true">×</span>
+            <label class="dim-field">
+              <span>Altura</span>
+              <div class="dim-input-wrap">
+                <input id="canvasHeightInput" type="number" inputmode="decimal" min="15" max="150" step="1" value="30" />
+                <span class="dim-unit">cm</span>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <span class="field-label">Papel da impressora</span>
+          <div class="segmented" role="group" aria-label="Tamanho do papel">
+            <button type="button" class="seg-btn active" data-paper="A4">A4</button>
+            <button type="button" class="seg-btn" data-paper="A3">A3</button>
+          </div>
+          <p id="tilingSummary" class="tiling-summary" aria-live="polite">
+            <strong>4 folhas A4 (2×2)</strong> · 8 páginas no total
+          </p>
+        </div>
+
+        <div class="field-group">
+          <span class="field-label">Fundo do molde</span>
+          <div class="segmented" role="group" aria-label="Fundo do molde">
             <button type="button" class="seg-btn active" data-tinted="false">Branco</button>
             <button type="button" class="seg-btn" data-tinted="true">Pastel</button>
           </div>
@@ -214,7 +252,7 @@
       <div class="card download-banner">
         <div class="download-info">
           <h2 id="resultHeading">PDF pronto</h2>
-          <p id="resultStats" class="muted">20 cores · 3 páginas · A3 (36,1 × 27,1 cm)</p>
+          <p id="resultStats" class="muted">Tela 40 × 30 cm · 4 folhas A4 · 8 páginas</p>
         </div>
         <div class="download-actions">
           <a id="downloadPdfBtn" href="#" class="btn btn-primary btn-large" download>
@@ -305,16 +343,16 @@
     </div>
     <ol class="how-list">
       <li>
-        <strong>Página 1 · Tela numerada</strong>
-        <p>Contornos nítidos com números centralizados em cada área.</p>
+        <strong>Mapa de montagem e régua de 10 cm</strong>
+        <p>Mostra como encaixar as folhas e confirma a escala real de 100%.</p>
       </li>
       <li>
-        <strong>Página 2 · Receitas de mistura</strong>
-        <p>Proporção em partes para criar cada cor com 8 tintas básicas.</p>
+        <strong>Molde numerado em escala 1:1</strong>
+        <p>Dividido automaticamente no papel A4 ou A3 com marcas de encaixe.</p>
       </li>
       <li>
-        <strong>Página 3 · Gabarito colorido</strong>
-        <p>Referência colorida em tamanho real para consultar enquanto pinta.</p>
+        <strong>Receitas de mistura e gabarito colorido</strong>
+        <p>Proporção em partes com 8 tintas básicas e referência colorida completa.</p>
       </li>
     </ol>
   </dialog>

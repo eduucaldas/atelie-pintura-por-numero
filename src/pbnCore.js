@@ -21,6 +21,7 @@ const {
   rgbToHex,
   namePalettePt,
 } = require("./pigmentMixer");
+const { computeTilingLayout } = require("./tiling");
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
@@ -1053,59 +1054,154 @@ function computeMinDeForColors(nColors, baseMinDe) {
   return Math.min(baseMinDe, Math.max(4.4, 7.6 - nColors * 0.09));
 }
 
+function computeTiledPlacements(ridMap, regions, globalPlacements, W, H, tiling) {
+  const mmPerPxX = tiling.canvasWMm / W;
+  const mmPerPxY = tiling.canvasHMm / H;
+  const mmPerPx = (mmPerPxX + mmPerPxY) * 0.5;
+  const ptToMm = 25.4 / 72;
+  const maxFontPt = 9.0;
+  const minFontPt = 3.6;
+
+  // Group global placements by region id for O(1) lookup
+  const byRid = new Map();
+  for (const pl of globalPlacements) {
+    let arr = byRid.get(pl.rid);
+    if (!arr) {
+      arr = [];
+      byRid.set(pl.rid, arr);
+    }
+    arr.push(pl);
+  }
+
+  const edgePadPx = Math.max(4, Math.round(2.5 / mmPerPx));
+
+  return tiling.tiles.map((tile) => {
+    const px0 = Math.max(0, Math.floor(tile.xMm / mmPerPxX));
+    const py0 = Math.max(0, Math.floor(tile.yMm / mmPerPxY));
+    const px1 = Math.min(W, Math.ceil((tile.xMm + tile.wMm) / mmPerPxX));
+    const py1 = Math.min(H, Math.ceil((tile.yMm + tile.hMm) / mmPerPxY));
+    const tilePl = [];
+
+    for (const reg of regions) {
+      const [bx, by, bw, bh] = reg.bbox;
+      if (bx + bw <= px0 || bx >= px1 || by + bh <= py0 || by >= py1) continue;
+
+      // 1. Reuse global placements that land comfortably inside this tile
+      const globals = byRid.get(reg.rid) || [];
+      let hasInside = false;
+      for (const pl of globals) {
+        if (
+          pl.x >= px0 + edgePadPx &&
+          pl.x <= px1 - edgePadPx &&
+          pl.y >= py0 + edgePadPx &&
+          pl.y <= py1 - edgePadPx
+        ) {
+          tilePl.push(pl);
+          hasInside = true;
+        }
+      }
+      if (hasInside) continue;
+
+      // 2. Region was split across a tile seam — compute Pole of Inaccessibility on clipped piece!
+      const cx0 = Math.max(bx, px0);
+      const cy0 = Math.max(by, py0);
+      const cx1 = Math.min(bx + bw, px1);
+      const cy1 = Math.min(by + bh, py1);
+      const cw = cx1 - cx0;
+      const ch = cy1 - cy0;
+      if (cw < 4 || ch < 4) continue;
+
+      const sub = new Uint8Array(cw * ch);
+      let countPx = 0;
+      for (let yy = 0; yy < ch; yy++) {
+        const rOff = (cy0 + yy) * W + cx0;
+        const sOff = yy * cw;
+        for (let xx = 0; xx < cw; xx++) {
+          if (ridMap[rOff + xx] === reg.rid) {
+            sub[sOff + xx] = 1;
+            countPx++;
+          }
+        }
+      }
+      if (countPx < 16) continue;
+
+      const dt = exactDistanceTransform(sub, cw, ch);
+      let bestVal = 0;
+      let bestIdx = 0;
+      for (let i = 0; i < dt.length; i++) {
+        if (dt[i] > bestVal) {
+          bestVal = dt[i];
+          bestIdx = i;
+        }
+      }
+      const rMm = bestVal * mmPerPx;
+      if (rMm < 1.55) continue; // Ignore sliver scraps at very edge
+
+      const mx = bestIdx % cw;
+      const my = (bestIdx / cw) | 0;
+      const numStr = String(reg.number);
+      const rFactor = numStr.length === 1 ? 0.48 : 0.72;
+      const fitFs = (rMm * 0.86) / (rFactor * ptToMm);
+      const fs = Math.min(
+        maxFontPt,
+        Math.max(fitFs < minFontPt ? Math.max(3.1, fitFs) : minFontPt, fitFs)
+      );
+
+      tilePl.push({
+        rid: reg.rid,
+        number: reg.number,
+        x: cx0 + mx + 0.5,
+        y: cy0 + my + 0.5,
+        r_mm: Math.round(rMm * 100) / 100,
+        font_pt: Math.round(fs * 100) / 100,
+      });
+    }
+
+    return tilePl;
+  });
+}
+
 function runPbnFromRgb(rawRgb, W, H, options = {}, onProgress = () => {}) {
   const preset = PRESETS[options.preset] || PRESETS.classico;
   const nColors = clamp(parseInt(options.nColors || preset.nColors, 10) || preset.nColors, 10, 32);
   const minDe = computeMinDeForColors(nColors, preset.minDe);
   const tintedCanvas = Boolean(options.tintedCanvas);
+  const paperId = options.paperId === "A3" ? "A3" : "A4";
 
   const isLandscape = W >= H;
-  const a3W = isLandscape ? 420 : 297;
-  const a3H = isLandscape ? 297 : 420;
-  const maxBoxW = a3W - 44;
-  const maxBoxH = a3H - 26;
-  const fitScale = Math.min(maxBoxW / W, maxBoxH / H);
-  const canvasWMm = Math.round(W * fitScale * 10) / 10;
-  const canvasHMm = Math.round(H * fitScale * 10) / 10;
+  let canvasWMm = Number(options.canvasWMm);
+  let canvasHMm = Number(options.canvasHMm);
+  if (!Number.isFinite(canvasWMm) || !Number.isFinite(canvasHMm) || canvasWMm < 100 || canvasHMm < 100) {
+    // Fallback single-A3 fit if dimensions not explicitly specified
+    const a3W = isLandscape ? 420 : 297;
+    const a3H = isLandscape ? 297 : 420;
+    const fitScale = Math.min((a3W - 44) / W, (a3H - 26) / H);
+    canvasWMm = Math.round(W * fitScale * 10) / 10;
+    canvasHMm = Math.round(H * fitScale * 10) / 10;
+  }
 
-  onProgress(10, "Ajustando iluminação e recuperando sombras...");
+  const tiling = computeTilingLayout(canvasWMm, canvasHMm, paperId);
+
+  // Physical detail thresholds calibrated in real millimeters on Mom's physical canvas (F1-08)
+  const mmPerPx = canvasWMm / W;
+  const refMmPerPx = 361 / 1060; // ~0.3406 mm/px reference calibration
+  const physRatio = clamp(refMmPerPx / mmPerPx, 0.72, 1.38);
+  const physAreaRatio = physRatio * physRatio;
+  const mergeOpts = {
+    minAreaBg: Math.max(240, Math.round(preset.minAreaBg * physAreaRatio)),
+    minAreaFace: Math.max(70, Math.round(preset.minAreaFace * physAreaRatio)),
+    minAreaDetail: Math.max(18, Math.round(preset.minAreaDetail * physAreaRatio)),
+    minRadiusBg: clamp(2.15 / mmPerPx, 4.8, 9.0),
+    minRadiusFace: clamp(1.22 / mmPerPx, 2.6, 6.0),
+    minRadiusDetail: clamp(0.74 / mmPerPx, 1.7, 3.8),
+  };
+
+  onProgress(10, "Ajustando iluminação…");
 
   const N = W * H;
-  const enhanced = new Uint8Array(N * 3);
-  let meanR = 0, meanG = 0, meanB = 0;
-  for (let i = 0; i < N; i++) {
-    meanR += rawRgb[i * 3];
-    meanG += rawRgb[i * 3 + 1];
-    meanB += rawRgb[i * 3 + 2];
-  }
-  meanR /= N; meanG /= N; meanB /= N;
-  const gray = (meanR + meanG + meanB) / 3;
-  const wb = 0.14;
-  const sr = 1 + wb * (gray / Math.max(meanR, 1) - 1);
-  const sg = 1 + wb * (gray / Math.max(meanG, 1) - 1);
-  const sb = 1 + wb * (gray / Math.max(meanB, 1) - 1);
+  const enhanced = enhanceRgb(rawRgb, W, H, preset.vibrance);
 
-  for (let i = 0; i < N; i++) {
-    const r = clamp(rawRgb[i * 3] * sr, 0, 255);
-    const g = clamp(rawRgb[i * 3 + 1] * sg, 0, 255);
-    const b = clamp(rawRgb[i * 3 + 2] * sb, 0, 255);
-    let [L, a, bb] = rgb255ToLab(r, g, b);
-    const Ln = L / 100;
-    const lift = 0.22 * Math.pow(1 - Ln, 2.6) * clamp(Ln / 0.12, 0.25, 1.0);
-    L = clamp((Ln + lift * 0.42) * 100, 0, 100);
-    if (preset.vibrance > 0) {
-      const ch = Math.hypot(a, bb);
-      const fac = 1 + preset.vibrance * Math.exp(-ch / 45);
-      a *= fac;
-      bb *= fac;
-    }
-    const outRgb = labToRgb255(L, a, bb);
-    enhanced[i * 3] = outRgb[0];
-    enhanced[i * 3 + 1] = outRgb[1];
-    enhanced[i * 3 + 2] = outRgb[2];
-  }
-
-  onProgress(24, "Detectando áreas de retrato e suavizando texturas...");
+  onProgress(24, "Suavizando texturas e preservando rostos…");
 
   const { skinMask, faceSoft, detailMask, detailSoft, textureSoft } = buildAdaptiveMasks(enhanced, W, H);
 
@@ -1113,7 +1209,13 @@ function runPbnFromRgb(rawRgb, W, H, options = {}, onProgress = () => {}) {
   for (let p = 0; p < preset.bilateralPassesBg; p++) {
     bgImg = bilateralRgb(bgImg, W, H, 5, preset.sigmaColorBg);
   }
-  const texImg = bilateralRgb(bilateralRgb(bgImg, W, H, 7, preset.sigmaColorBg + 14), W, H, 7, preset.sigmaColorBg + 14);
+  const texImg = bilateralRgb(
+    bilateralRgb(bgImg, W, H, 7, preset.sigmaColorBg + 14),
+    W,
+    H,
+    7,
+    preset.sigmaColorBg + 14
+  );
 
   let faceImg = enhanced;
   for (let p = 0; p < preset.bilateralPassesFace; p++) {
@@ -1132,32 +1234,44 @@ function runPbnFromRgb(rawRgb, W, H, options = {}, onProgress = () => {}) {
     }
   }
 
-  onProgress(45, `Selecionando as ${nColors} cores ideais em CIELAB...`);
+  onProgress(45, `Definindo paleta de ${nColors} cores…`);
 
   let { labelMap, paletteRgb, paletteLab } = quantizeWeightedLab(
-    filtered, skinMask, detailMask, W, H, nColors, minDe
+    filtered,
+    skinMask,
+    detailMask,
+    W,
+    H,
+    nColors,
+    minDe
   );
 
-  onProgress(60, "Agrupando formas pintáveis e limpando micro-pontinhos...");
+  onProgress(60, "Limpando micro-áreas para facilitar a pintura…");
 
-  labelMap = spatialMajorityClean(labelMap, W, H, paletteRgb.length, skinMask, detailMask, preset.id === "detalhado" ? 1 : 2);
-  labelMap = mergeSmallRegions(labelMap, paletteLab, skinMask, detailMask, W, H, preset);
+  labelMap = spatialMajorityClean(labelMap, W, H, paletteRgb.length, skinMask, detailMask, 2);
+  labelMap = mergeSmallRegions(labelMap, paletteLab, skinMask, detailMask, W, H, mergeOpts);
 
   const usedSet = new Set();
   for (let i = 0; i < N; i++) usedSet.add(labelMap[i]);
   const usedSorted = [...usedSet].sort((a, b) => a - b);
   if (usedSorted.length < paletteRgb.length) {
     const remap = new Int32Array(paletteRgb.length);
-    usedSorted.forEach((oldIdx, newIdx) => { remap[oldIdx] = newIdx; });
+    usedSorted.forEach((oldIdx, newIdx) => {
+      remap[oldIdx] = newIdx;
+    });
     for (let i = 0; i < N; i++) labelMap[i] = remap[labelMap[i]];
     paletteRgb = usedSorted.map((i) => paletteRgb[i]);
   }
 
-  onProgress(74, "Vetorizando bordas suaves e posicionando os números...");
+  onProgress(74, "Desenhando contornos e numerando áreas…");
 
   const { ridMap, regions } = findConnectedRegions(labelMap, W, H);
   const borderArcs = vectorizeSharedBorders(ridMap, W, H, preset.rdpEps, 2);
   const placements = computeLabelPlacements(ridMap, regions, W, H, canvasWMm);
+  const tilePlacements =
+    tiling.totalTiles > 1
+      ? computeTiledPlacements(ridMap, regions, placements, W, H, tiling)
+      : [placements];
 
   const counts = new Int32Array(paletteRgb.length);
   for (let i = 0; i < N; i++) counts[labelMap[i]]++;
@@ -1210,16 +1324,17 @@ function runPbnFromRgb(rawRgb, W, H, options = {}, onProgress = () => {}) {
     subtitlePt: preset.subtitle_pt,
     workSize: [W, H],
     isLandscape,
-    a3W,
-    a3H,
     canvasWMm,
     canvasHMm,
+    paperId,
+    tiling,
     tintedCanvas,
     paletteRgb,
     colorStats,
     regions,
     borderArcs,
     placements,
+    tilePlacements,
     paintedPng,
     tintedPng,
     outlineSvg: svgLines.join(""),

@@ -2,7 +2,11 @@
 
 (() => {
   const PREVIEW_MAX_DIM = 440;
-  const FINAL_MAX_DIM = 1060;
+  const PAPER_MM = {
+    A4: { shortMm: 210, longMm: 297 },
+    A3: { shortMm: 297, longMm: 420 },
+  };
+  const OVERLAP_MM = 12;
 
   const state = {
     step: 1,
@@ -10,10 +14,12 @@
     sourceImg: null,
     sourceUrl: null,
     framedPreviewUrl: null,
-    approvedThumbUrl: null,
     resultUrls: { painted: null, outline: null, pdf: null },
     nColors: 20,
     rotate: 0,
+    canvasWCm: 40,
+    canvasHCm: 30,
+    paperId: "A4",
     tintedCanvas: false,
     outlineZoom: 100,
     basePigments: [],
@@ -70,6 +76,11 @@
   const backToStep2Btn = document.getElementById("backToStep2Btn");
   const approvedThumbImg = document.getElementById("approvedThumbImg");
   const approvedSummaryText = document.getElementById("approvedSummaryText");
+  const canvasPresetBtns = document.querySelectorAll("#canvasPresetRow .chip-btn");
+  const canvasWidthInput = document.getElementById("canvasWidthInput");
+  const canvasHeightInput = document.getElementById("canvasHeightInput");
+  const paperBtns = document.querySelectorAll("[data-paper]");
+  const tilingSummary = document.getElementById("tilingSummary");
   const tintedBtns = document.querySelectorAll("[data-tinted]");
   const generateBtn = document.getElementById("generateBtn");
 
@@ -149,6 +160,131 @@
     return `${state.photoId}:${state.rotate}`;
   }
 
+  function isOrientedPhotoLandscape() {
+    if (!state.sourceImg) return true;
+    const nw = state.sourceImg.naturalWidth || state.sourceImg.width;
+    const nh = state.sourceImg.naturalHeight || state.sourceImg.height;
+    const swap = state.rotate % 180 !== 0;
+    return (swap ? nh : nw) >= (swap ? nw : nh);
+  }
+
+  function clampDimCm(v, fallback) {
+    const n = Number(String(v).replace(",", "."));
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(15, Math.min(150, Math.round(n * 10) / 10));
+  }
+
+  function fmtCm(cm) {
+    const r = Math.round(cm * 10) / 10;
+    return Number.isInteger(r) ? String(r) : r.toFixed(1).replace(".", ",");
+  }
+
+  // Exact mirror of src/tiling.js for instant live Step 3 feedback
+  function estimateTiling(wCm, hCm, paperId, nColors) {
+    const paper = PAPER_MM[paperId] || PAPER_MM.A4;
+    const wMm = wCm * 10;
+    const hMm = hCm * 10;
+    const evalCand = (pW, pH) => {
+      const uW = pW - 20;
+      const uH = pH - 26;
+      const cols = wMm <= uW + 0.05 ? 1 : 1 + Math.ceil((wMm - uW) / (uW - OVERLAP_MM));
+      const rows = hMm <= uH + 0.05 ? 1 : 1 + Math.ceil((hMm - uH) / (uH - OVERLAP_MM));
+      const count = cols * rows;
+      const match = (pW >= pH) === (wMm >= hMm);
+      const waste = count * pW * pH - wMm * hMm;
+      return { cols, rows, count, match, waste, landscape: pW >= pH };
+    };
+    const pCand = evalCand(paper.shortMm, paper.longMm);
+    const lCand = evalCand(paper.longMm, paper.shortMm);
+    let best = pCand;
+    if (
+      lCand.count < pCand.count ||
+      (lCand.count === pCand.count && lCand.match && !pCand.match) ||
+      (lCand.count === pCand.count && lCand.match === pCand.match && lCand.waste < pCand.waste)
+    ) {
+      best = lCand;
+    }
+    const mapPages = best.count > 1 ? 1 : 0;
+    const recipePages = paperId === "A4" ? Math.ceil(nColors / 12) : 1;
+    const refPages = 1;
+    return {
+      ...best,
+      totalPages: mapPages + best.count + recipePages + refPages,
+    };
+  }
+
+  function syncCanvasPresetsOrientation(forceMatchDimensions = false) {
+    const land = isOrientedPhotoLandscape();
+    canvasPresetBtns.forEach((btn) => {
+      const sh = Number(btn.dataset.short);
+      const lg = Number(btn.dataset.long);
+      const w = land ? lg : sh;
+      const h = land ? sh : lg;
+      btn.dataset.w = String(w);
+      btn.dataset.h = String(h);
+      btn.textContent = `${w}×${h}`;
+    });
+
+    if (forceMatchDimensions) {
+      const curShort = Math.min(state.canvasWCm, state.canvasHCm);
+      const curLong = Math.max(state.canvasWCm, state.canvasHCm);
+      state.canvasWCm = land ? curLong : curShort;
+      state.canvasHCm = land ? curShort : curLong;
+      canvasWidthInput.value = String(state.canvasWCm);
+      canvasHeightInput.value = String(state.canvasHCm);
+    }
+
+    syncPresetActiveChip();
+    updateTilingSummary();
+  }
+
+  function syncPresetActiveChip() {
+    canvasPresetBtns.forEach((btn) => {
+      const w = Number(btn.dataset.w);
+      const h = Number(btn.dataset.h);
+      const match = Math.abs(state.canvasWCm - w) < 0.05 && Math.abs(state.canvasHCm - h) < 0.05;
+      btn.classList.toggle("active", match);
+    });
+  }
+
+  function updateTilingSummary() {
+    const colCount = state.hasPaintedPreview ? state.lastPreviewPaletteCount : state.nColors;
+    const est = estimateTiling(state.canvasWCm, state.canvasHCm, state.paperId, colCount);
+    if (est.count === 1) {
+      tilingSummary.innerHTML = `<strong>1 folha ${state.paperId} (sem emendas)</strong> · ${est.totalPages} páginas no total`;
+    } else {
+      tilingSummary.innerHTML = `<strong>${est.count} folhas ${state.paperId} (${est.cols}×${est.rows})</strong> · ${est.totalPages} páginas no total`;
+    }
+    updateApprovedThumbCrop();
+  }
+
+  function updateApprovedThumbCrop() {
+    if (!state.hasPaintedPreview || livePaintedCanvas.width === 0) {
+      if (state.framedPreviewUrl) approvedThumbImg.src = state.framedPreviewUrl;
+      return;
+    }
+    const srcW = livePaintedCanvas.width;
+    const srcH = livePaintedCanvas.height;
+    const targetRatio = state.canvasWCm / Math.max(1, state.canvasHCm);
+    const srcRatio = srcW / Math.max(1, srcH);
+
+    let sx = 0, sy = 0, sw = srcW, sh = srcH;
+    if (srcRatio > targetRatio) {
+      sw = Math.round(srcH * targetRatio);
+      sx = Math.round((srcW - sw) / 2);
+    } else if (srcRatio < targetRatio) {
+      sh = Math.round(srcW / targetRatio);
+      sy = Math.round((srcH - sh) * 0.4);
+    }
+
+    const thumb = document.createElement("canvas");
+    thumb.width = 120;
+    thumb.height = Math.max(40, Math.round(120 / targetRatio));
+    const ctx = thumb.getContext("2d");
+    ctx.drawImage(livePaintedCanvas, sx, sy, sw, sh, 0, 0, thumb.width, thumb.height);
+    approvedThumbImg.src = thumb.toDataURL("image/jpeg", 0.9);
+  }
+
   function showError(msg) {
     if (!msg) {
       errorBanner.classList.add("hidden");
@@ -159,7 +295,6 @@
     errorBanner.classList.remove("hidden");
   }
 
-  // Show floating status pill ONLY while computing — disappear cleanly when ready
   function setLiveUpdating(isUpdating, text = "Atualizando…") {
     liveStatusText.textContent = text;
     liveStatusPill.classList.toggle("hidden", !isUpdating);
@@ -223,12 +358,8 @@
   function updateApprovedSummary() {
     const colCount = state.hasPaintedPreview ? state.lastPreviewPaletteCount : state.nColors;
     approvedSummaryText.textContent = `${colCount} cores`;
-    if (state.hasPaintedPreview && livePaintedCanvas.width > 0) {
-      state.approvedThumbUrl = livePaintedCanvas.toDataURL("image/jpeg", 0.9);
-      approvedThumbImg.src = state.approvedThumbUrl;
-    } else if (state.framedPreviewUrl) {
-      approvedThumbImg.src = state.framedPreviewUrl;
-    }
+    syncCanvasPresetsOrientation(false);
+    updateApprovedThumbCrop();
   }
 
   function renderBaseTubes() {
@@ -346,7 +477,6 @@
     }
   }
 
-  // Warm up worker immediately to load base pigment strip
   try {
     ensureWorker();
   } catch (_) {}
@@ -367,27 +497,63 @@
     livePaletteWrap.classList.remove("hidden");
   }
 
-  function extractWorkingRgb(img, deg, maxDim, includeDataUrl = true) {
+  /**
+   * Rotate photo and optionally center-crop to exact targetAspect (canvasW / canvasH).
+   */
+  function extractWorkingRgb(img, deg, maxDim, includeDataUrl = true, targetAspect = null) {
     const normDeg = ((deg % 360) + 360) % 360;
     const swap = normDeg === 90 || normDeg === 270;
     const nw = img.naturalWidth || img.width;
     const nh = img.naturalHeight || img.height;
-    const scale = Math.min(1, maxDim / Math.max(nw, nh));
+
+    // First orient cleanly onto intermediate canvas (capped for mobile Safari RAM safety)
+    const cap = targetAspect ? Math.min(2200, Math.round(maxDim * 1.6)) : maxDim;
+    const scale = Math.min(1, cap / Math.max(nw, nh));
     const sw = Math.max(1, Math.round(nw * scale));
     const sh = Math.max(1, Math.round(nh * scale));
 
-    const canvas = document.createElement("canvas");
-    canvas.width = swap ? sh : sw;
-    canvas.height = swap ? sw : sh;
-    const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
-    ctx.translate(canvas.width / 2, canvas.height / 2);
-    ctx.rotate((normDeg * Math.PI) / 180);
-    ctx.drawImage(img, -sw / 2, -sh / 2, sw, sh);
+    const rotCanvas = document.createElement("canvas");
+    rotCanvas.width = swap ? sh : sw;
+    rotCanvas.height = swap ? sw : sh;
+    const rctx = rotCanvas.getContext("2d", { willReadFrequently: true });
+    rctx.imageSmoothingEnabled = true;
+    rctx.imageSmoothingQuality = "high";
+    rctx.translate(rotCanvas.width / 2, rotCanvas.height / 2);
+    rctx.rotate((normDeg * Math.PI) / 180);
+    rctx.drawImage(img, -sw / 2, -sh / 2, sw, sh);
 
-    const W = canvas.width;
-    const H = canvas.height;
+    let workCanvas = rotCanvas;
+    if (targetAspect && Number.isFinite(targetAspect) && targetAspect > 0) {
+      const rw = rotCanvas.width;
+      const rh = rotCanvas.height;
+      const srcRatio = rw / Math.max(1, rh);
+      let cx = 0, cy = 0, cw = rw, ch = rh;
+
+      if (srcRatio > targetAspect) {
+        cw = Math.max(32, Math.round(rh * targetAspect));
+        cx = Math.round((rw - cw) / 2);
+      } else if (srcRatio < targetAspect) {
+        ch = Math.max(32, Math.round(rw / targetAspect));
+        // Bias vertical crop slightly upper (40%) so portrait heads are preserved
+        cy = Math.round((rh - ch) * 0.4);
+      }
+
+      const outScale = Math.min(1, maxDim / Math.max(cw, ch));
+      const ow = Math.max(64, Math.round(cw * outScale));
+      const oh = Math.max(64, Math.round(ch * outScale));
+
+      workCanvas = document.createElement("canvas");
+      workCanvas.width = ow;
+      workCanvas.height = oh;
+      const wctx = workCanvas.getContext("2d", { willReadFrequently: true });
+      wctx.imageSmoothingEnabled = true;
+      wctx.imageSmoothingQuality = "high";
+      wctx.drawImage(rotCanvas, cx, cy, cw, ch, 0, 0, ow, oh);
+    }
+
+    const W = workCanvas.width;
+    const H = workCanvas.height;
+    const ctx = workCanvas.getContext("2d", { willReadFrequently: true });
     const rgba = ctx.getImageData(0, 0, W, H).data;
     const rgb = new Uint8Array(W * H * 3);
     for (let i = 0, j = 0; i < rgba.length; i += 4, j += 3) {
@@ -396,7 +562,11 @@
       rgb[j + 2] = rgba[i + 2];
     }
 
-    const dataUrl = includeDataUrl ? canvas.toDataURL("image/jpeg", 0.9) : null;
+    const dataUrl = includeDataUrl ? workCanvas.toDataURL("image/jpeg", 0.9) : null;
+    if (workCanvas !== rotCanvas) {
+      rotCanvas.width = 0;
+      rotCanvas.height = 0;
+    }
     return { rgb, width: W, height: H, dataUrl };
   }
 
@@ -438,7 +608,8 @@
         state.sourceImg,
         state.rotate,
         PREVIEW_MAX_DIM,
-        true
+        true,
+        null
       );
       const ratio = width / Math.max(1, height);
       liveCompareBox.style.width = `min(100%, calc(var(--preview-max-h) * ${ratio.toFixed(4)}))`;
@@ -499,6 +670,7 @@
       state.workerPhotoKey = null;
       state.hasPaintedPreview = false;
       setLiveCompareSplit(42);
+      syncCanvasPresetsOrientation(true);
       goToStep(2);
       requestLivePreview(true);
     };
@@ -545,6 +717,7 @@
 
   rotateRightBtn.addEventListener("click", () => {
     state.rotate = (state.rotate + 90) % 360;
+    syncCanvasPresetsOrientation(true);
     requestLivePreview(true);
   });
 
@@ -567,6 +740,47 @@
     goToStep(2);
   });
 
+  // Step 3: Canvas presets, custom cm inputs, paper selector, background tint
+  canvasPresetBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const w = Number(btn.dataset.w || btn.dataset.long);
+      const h = Number(btn.dataset.h || btn.dataset.short);
+      state.canvasWCm = w;
+      state.canvasHCm = h;
+      canvasWidthInput.value = String(w);
+      canvasHeightInput.value = String(h);
+      syncPresetActiveChip();
+      updateTilingSummary();
+    });
+  });
+
+  function onCustomDimInput() {
+    const w = clampDimCm(canvasWidthInput.value, state.canvasWCm);
+    const h = clampDimCm(canvasHeightInput.value, state.canvasHCm);
+    state.canvasWCm = w;
+    state.canvasHCm = h;
+    syncPresetActiveChip();
+    updateTilingSummary();
+  }
+
+  canvasWidthInput.addEventListener("input", onCustomDimInput);
+  canvasHeightInput.addEventListener("input", onCustomDimInput);
+  canvasWidthInput.addEventListener("blur", () => {
+    canvasWidthInput.value = String(state.canvasWCm);
+  });
+  canvasHeightInput.addEventListener("blur", () => {
+    canvasHeightInput.value = String(state.canvasHCm);
+  });
+
+  paperBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      paperBtns.forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.paperId = btn.dataset.paper === "A3" ? "A3" : "A4";
+      updateTilingSummary();
+    });
+  });
+
   tintedBtns.forEach((btn) => {
     btn.addEventListener("click", () => {
       tintedBtns.forEach((b) => b.classList.remove("active"));
@@ -581,6 +795,11 @@
       return;
     }
 
+    state.canvasWCm = clampDimCm(canvasWidthInput.value, state.canvasWCm);
+    state.canvasHCm = clampDimCm(canvasHeightInput.value, state.canvasHCm);
+    canvasWidthInput.value = String(state.canvasWCm);
+    canvasHeightInput.value = String(state.canvasHCm);
+
     showError("");
     state.busyFinal = true;
     state.pendingPreview = null;
@@ -589,15 +808,18 @@
     generateBtn.disabled = true;
 
     goToStep(4);
-    setProgress(5, "Preparando imagem");
+    setProgress(5, "Preparando imagem na proporção da tela…");
 
     setTimeout(() => {
       try {
+        const targetAspect = state.canvasWCm / Math.max(1, state.canvasHCm);
+        const workLong = Math.max(state.canvasWCm, state.canvasHCm) >= 50 ? 1180 : 1060;
         const { rgb, width, height, dataUrl } = extractWorkingRgb(
           state.sourceImg,
           state.rotate,
-          FINAL_MAX_DIM,
-          true
+          workLong,
+          true,
+          targetAspect
         );
         state.framedPreviewUrl = dataUrl;
 
@@ -613,6 +835,9 @@
             height,
             nColors: state.nColors,
             tintedCanvas: state.tintedCanvas,
+            canvasWMm: state.canvasWCm * 10,
+            canvasHMm: state.canvasHCm * 10,
+            paperId: state.paperId,
             fontRegularUrl,
             fontBoldUrl,
           },
@@ -654,10 +879,15 @@
     state.resultUrls = { painted: paintedUrl, outline: outlineUrl, pdf: pdfUrl };
 
     const m = data.meta;
-    const wCm = (m.canvasWMm / 10).toFixed(1).replace(".", ",");
-    const hCm = (m.canvasHMm / 10).toFixed(1).replace(".", ",");
+    const wCm = fmtCm(m.canvasWMm / 10);
+    const hCm = fmtCm(m.canvasHMm / 10);
+    const sheetPart =
+      m.totalTiles === 1
+        ? `1 folha ${m.paperId}`
+        : `${m.totalTiles} folhas ${m.paperId} (${m.cols}×${m.rows})`;
+
     resultHeading.textContent = "PDF pronto";
-    resultStats.textContent = `${m.nColors} cores · 3 páginas · A3 (${wCm} × ${hCm} cm)`;
+    resultStats.textContent = `Tela ${wCm} × ${hCm} cm · ${sheetPart} · ${m.totalPages} páginas`;
 
     downloadPdfBtn.href = pdfUrl;
     downloadPdfBtn.download = m.filename;

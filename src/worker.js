@@ -12,7 +12,7 @@ import {
   renderPreviewFromSession,
 } from "./pbnCore";
 import { PIGMENTS, solvePaletteRecipes } from "./pigmentMixer";
-import { buildClientA3Pdf } from "./pdfClientBuilder";
+import { buildClientPdf } from "./pdfClientBuilder";
 
 let cachedFonts = null;
 let previewCache = { photoKey: null, session: null };
@@ -108,28 +108,46 @@ self.onmessage = async (event) => {
 
   try {
     const rawRgb = new Uint8Array(msg.rgbBuffer);
-    const { width, height, preset, nColors, tintedCanvas, fontRegularUrl, fontBoldUrl } = msg;
+    const {
+      width,
+      height,
+      preset,
+      nColors,
+      tintedCanvas,
+      canvasWMm,
+      canvasHMm,
+      paperId,
+      fontRegularUrl,
+      fontBoldUrl,
+    } = msg;
 
     const pbn = runPbnFromRgb(
       rawRgb,
       width,
       height,
-      { preset, nColors, tintedCanvas },
+      { preset, nColors, tintedCanvas, canvasWMm, canvasHMm, paperId },
       postProgress
     );
 
-    postProgress(84, "Calculando receitas físicas de mistura das tintas...");
+    postProgress(84, "Calculando receitas de mistura…");
     const recipes = solvePaletteRecipes(pbn.colorStats);
     const meanDe =
       Math.round(
         (recipes.reduce((s, r) => s + r.delta_e, 0) / Math.max(1, recipes.length)) * 100
       ) / 100;
 
-    postProgress(91, "Montando PDF vetorial A3 de 3 páginas...");
+    postProgress(91, "Montando PDF pronto para imprimir…");
     const fonts = await loadFonts(fontRegularUrl, fontBoldUrl);
-    const pdfBytes = await buildClientA3Pdf(pbn, recipes, fonts.regular, fonts.bold);
+    const { bytes: pdfBytes, totalPages } = await buildClientPdf(
+      pbn,
+      recipes,
+      fonts.regular,
+      fonts.bold
+    );
 
-    const filename = `Pintura_por_Numero_${recipes.length}_cores_A3.pdf`;
+    const wCmInt = Math.round(pbn.canvasWMm / 10);
+    const hCmInt = Math.round(pbn.canvasHMm / 10);
+    const filename = `Pintura_por_Numero_${wCmInt}x${hCmInt}cm_${pbn.tiling.paperId}_${recipes.length}_cores.pdf`;
     const paintedCopy = pbn.paintedPng.slice();
     const pdfCopy = pdfBytes.slice();
 
@@ -137,17 +155,17 @@ self.onmessage = async (event) => {
       {
         type: "done",
         meta: {
-          presetId: pbn.presetId,
-          titlePt: pbn.titlePt,
-          subtitlePt: pbn.subtitlePt,
           nColors: recipes.length,
           nRegions: pbn.regions.length,
           nLabels: pbn.placements.length,
           isLandscape: pbn.isLandscape,
-          a3W: pbn.a3W,
-          a3H: pbn.a3H,
           canvasWMm: pbn.canvasWMm,
           canvasHMm: pbn.canvasHMm,
+          paperId: pbn.tiling.paperId,
+          totalTiles: pbn.tiling.totalTiles,
+          cols: pbn.tiling.cols,
+          rows: pbn.tiling.rows,
+          totalPages,
           tintedCanvas: pbn.tintedCanvas,
           meanDeltaE: meanDe,
           pdfSizeKb: Math.round(pdfCopy.byteLength / 1024),
@@ -164,7 +182,7 @@ self.onmessage = async (event) => {
   } catch (err) {
     self.postMessage({
       type: "error",
-      error: (err && err.message) || "Erro ao gerar a pintura por número no navegador.",
+      error: (err && err.message) || "Erro ao gerar o PDF no navegador.",
     });
   }
 };
