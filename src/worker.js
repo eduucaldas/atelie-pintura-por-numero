@@ -129,7 +129,7 @@ self.onmessage = async (event) => {
     const fonts = await loadFonts(fontRegularUrl, fontBoldUrl);
     const pdfBytes = await buildClientA3Pdf(pbn, recipes, fonts.regular, fonts.bold);
 
-    const filename = `Pintura_por_Numero_${pbn.presetId}_${recipes.length}_cores_A3.pdf`;
+    const filename = `Pintura_por_Numero_${recipes.length}_cores_A3.pdf`;
     const paintedCopy = pbn.paintedPng.slice();
     const pdfCopy = pdfBytes.slice();
 

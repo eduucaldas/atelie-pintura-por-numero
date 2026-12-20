@@ -243,7 +243,7 @@ async function buildClientA3Pdf(pbn, recipes, fontRegularBytes, fontBoldBytes) {
   const footerCol = rgb(0.45, 0.45, 0.45);
   const p1FootLeft = Math.min(x0, 14 * MM);
   const p1FootRight = Math.max(x0 + boxW, p1W - 14 * MM);
-  const p1LeftTxt = `Pintura por Número · ${pbn.titlePt} (${recipes.length} cores · ${pbn.regions.length} áreas)`;
+  const p1LeftTxt = `Pintura por Número · ${recipes.length} cores · ${pbn.regions.length} áreas`;
   const fRight = `Formato ${orientLabel} · Área útil ${(pbn.canvasWMm / 10).toFixed(1)} × ${(pbn.canvasHMm / 10).toFixed(1)} cm · Imprimir em 100%`;
   const p1FootFs =
     fontReg.widthOfTextAtSize(p1LeftTxt, 7.5) + fontReg.widthOfTextAtSize(fRight, 7.5) + 14 >
@@ -278,7 +278,7 @@ async function buildClientA3Pdf(pbn, recipes, fontRegularBytes, fontBoldBytes) {
   const badgeW = 62 * MM;
   const availW = p2W - 2 * mx;
 
-  page2.drawText(`Guia de Cores & Receitas de Mistura — ${pbn.titlePt}`, {
+  page2.drawText("Guia de Cores & Receitas de Mistura", {
     x: mx,
     y: topY - 4.2 * MM,
     size: 15.5,
@@ -286,10 +286,7 @@ async function buildClientA3Pdf(pbn, recipes, fontRegularBytes, fontBoldBytes) {
     color: rgb(0.13, 0.14, 0.16),
   });
 
-  let subLine = `${pbn.subtitlePt}  ·  '1 parte' = mesma medida (espátula ou gota); comece sempre pelo claro.`;
-  if (fontReg.widthOfTextAtSize(subLine, 8.1) > availW - badgeW - 8 * MM) {
-    subLine = `${pbn.subtitlePt}  ·  '1 parte' = qualquer medida igual.`;
-  }
+  const subLine = "'1 parte' = qualquer medida igual (ponta de espátula, gota ou pincelada); comece sempre pela tinta mais clara.";
   page2.drawText(subLine, {
     x: mx,
     y: topY - 9.6 * MM,
@@ -607,8 +604,9 @@ async function buildClientA3Pdf(pbn, recipes, fontRegularBytes, fontBoldBytes) {
     "Página 2/3 · Receitas calculadas por modelo físico subtrativo de pigmentos (Kubelka-Munk) · Ajuste sutil a olho conforme a marca da tinta.",
     { x: mx, y: 4.8 * MM, size: 6.9, font: fontReg, color: rgb(0.48, 0.48, 0.50) }
   );
-  page2.drawText(pbn.titlePt, {
-    x: p2W - mx - fontReg.widthOfTextAtSize(pbn.titlePt, 6.9),
+  const p2RightTxt = `Ateliê Pintura por Número · ${recipes.length} cores`;
+  page2.drawText(p2RightTxt, {
+    x: p2W - mx - fontReg.widthOfTextAtSize(p2RightTxt, 6.9),
     y: 4.8 * MM,
     size: 6.9,
     font: fontReg,
@@ -628,7 +626,7 @@ async function buildClientA3Pdf(pbn, recipes, fontRegularBytes, fontBoldBytes) {
 
   const p3Left = Math.min(rx0, 14 * MM);
   const p3RightEdge = Math.max(rx0 + refW, p1W - 14 * MM);
-  const p3Title = `Gabarito Colorido de Referência — ${pbn.titlePt}`;
+  const p3Title = `Gabarito Colorido de Referência (${recipes.length} cores)`;
   const rHint = "Consulte aqui caso pinte por cima de algum número na Página 1";
   const p3TitleFs =
     fontBold.widthOfTextAtSize(p3Title, 12) + fontReg.widthOfTextAtSize(rHint, 7.8) + 14 >

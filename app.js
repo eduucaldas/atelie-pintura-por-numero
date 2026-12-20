@@ -4,12 +4,6 @@
   const PREVIEW_MAX_DIM = 440;
   const FINAL_MAX_DIM = 1060;
 
-  const PRESET_LABELS = {
-    classico: "Clássico Equilibrado",
-    detalhado: "Retrato Detalhado",
-    artistico: "Artístico & Relaxante",
-  };
-
   const state = {
     step: 1,
     photoId: 0,
@@ -18,10 +12,8 @@
     framedPreviewUrl: null,
     approvedThumbUrl: null,
     resultUrls: { painted: null, outline: null, pdf: null },
-    preset: "classico",
     nColors: 20,
     rotate: 0,
-    framing: "full",
     tintedCanvas: false,
     outlineZoom: 100,
     basePigments: [],
@@ -55,6 +47,7 @@
   // Step 2 Live Comparison elements
   const liveStatusPill = document.getElementById("liveStatusPill");
   const liveStatusText = document.getElementById("liveStatusText");
+  const liveCompareBox = document.getElementById("liveCompareBox");
   const liveOriginalImg = document.getElementById("liveOriginalImg");
   const livePaintedWrap = document.getElementById("livePaintedWrap");
   const livePaintedCanvas = document.getElementById("livePaintedCanvas");
@@ -62,14 +55,11 @@
   const liveCompareRange = document.getElementById("liveCompareRange");
   const livePaletteWrap = document.getElementById("livePaletteWrap");
   const livePaletteStrip = document.getElementById("livePaletteStrip");
-  const rotateLeftBtn = document.getElementById("rotateLeftBtn");
   const rotateRightBtn = document.getElementById("rotateRightBtn");
 
   // Step 2 Painting controls
-  const presetBtns = document.querySelectorAll(".preset-btn");
   const colorsSlider = document.getElementById("colorsSlider");
   const colorsValue = document.getElementById("colorsValue");
-  const framingBtns = document.querySelectorAll("[data-framing]");
   const goToStep3Btn = document.getElementById("goToStep3Btn");
 
   // Step 3 Print & PDF controls
@@ -142,7 +132,7 @@
   }
 
   function currentPhotoKey() {
-    return `${state.photoId}:${state.rotate}:${state.framing}`;
+    return `${state.photoId}:${state.rotate}`;
   }
 
   function showError(msg) {
@@ -181,8 +171,6 @@
       else btn.removeAttribute("aria-current");
     });
   }
-
-  const liveCompareBox = document.getElementById("liveCompareBox");
 
   function goToStep(stepNum, scrollTop = true) {
     state.step = stepNum;
@@ -224,10 +212,8 @@
   });
 
   function updateApprovedSummary() {
-    const presetName = PRESET_LABELS[state.preset] || "Clássico Equilibrado";
-    const framingName = state.framing === "zoom" ? "Zoom suave" : "Foto inteira";
     const colCount = state.hasPaintedPreview ? state.lastPreviewPaletteCount : state.nColors;
-    approvedSummaryText.textContent = `${presetName} · ${colCount} cores · ${framingName}`;
+    approvedSummaryText.textContent = `Paleta de ${colCount} cores`;
     if (state.hasPaintedPreview && livePaintedCanvas.width > 0) {
       state.approvedThumbUrl = livePaintedCanvas.toDataURL("image/jpeg", 0.9);
       approvedThumbImg.src = state.approvedThumbUrl;
@@ -378,7 +364,7 @@
   }
 
   // Render rotated image to canvas (browsers auto-apply EXIF orientation on HTMLImageElement)
-  function drawRotatedCanvas(img, deg, maxDim) {
+  function extractWorkingRgb(img, deg, maxDim, includeDataUrl = true) {
     const normDeg = ((deg % 360) + 360) % 360;
     const swap = normDeg === 90 || normDeg === 270;
     const nw = img.naturalWidth || img.width;
@@ -396,40 +382,9 @@
     ctx.translate(canvas.width / 2, canvas.height / 2);
     ctx.rotate((normDeg * Math.PI) / 180);
     ctx.drawImage(img, -sw / 2, -sh / 2, sw, sh);
-    return canvas;
-  }
 
-  function extractWorkingRgb(img, deg, framing, maxDim, includeDataUrl = true) {
-    const normDeg = ((deg % 360) + 360) % 360;
-    const orientCap =
-      framing === "zoom" ? Math.min(2200, Math.round(maxDim / 0.86) + 4) : maxDim;
-    const rotCanvas = drawRotatedCanvas(img, normDeg, orientCap);
-    const rw = rotCanvas.width;
-    const rh = rotCanvas.height;
-
-    let workCanvas = rotCanvas;
-    if (framing === "zoom") {
-      const cw = Math.max(64, Math.round(rw * 0.86));
-      const ch = Math.max(64, Math.round(rh * 0.86));
-      const left = Math.max(0, Math.round((rw - cw) * 0.45));
-      const top = Math.max(0, Math.round((rh - ch) * 0.35));
-
-      const outScale = Math.min(1, maxDim / Math.max(cw, ch));
-      const ow = Math.max(64, Math.round(cw * outScale));
-      const oh = Math.max(64, Math.round(ch * outScale));
-
-      workCanvas = document.createElement("canvas");
-      workCanvas.width = ow;
-      workCanvas.height = oh;
-      const wctx = workCanvas.getContext("2d", { willReadFrequently: true });
-      wctx.imageSmoothingEnabled = true;
-      wctx.imageSmoothingQuality = "high";
-      wctx.drawImage(rotCanvas, left, top, cw, ch, 0, 0, ow, oh);
-    }
-
-    const W = workCanvas.width;
-    const H = workCanvas.height;
-    const ctx = workCanvas.getContext("2d", { willReadFrequently: true });
+    const W = canvas.width;
+    const H = canvas.height;
     const rgba = ctx.getImageData(0, 0, W, H).data;
     const rgb = new Uint8Array(W * H * 3);
     for (let i = 0, j = 0; i < rgba.length; i += 4, j += 3) {
@@ -438,12 +393,7 @@
       rgb[j + 2] = rgba[i + 2];
     }
 
-    const dataUrl = includeDataUrl ? workCanvas.toDataURL("image/jpeg", 0.9) : null;
-    if (workCanvas !== rotCanvas) {
-      rotCanvas.width = 0;
-      rotCanvas.height = 0;
-    }
-
+    const dataUrl = includeDataUrl ? canvas.toDataURL("image/jpeg", 0.9) : null;
     return { rgb, width: W, height: H, dataUrl };
   }
 
@@ -477,7 +427,6 @@
     const worker = ensureWorker();
 
     if (needImage) {
-      // Hide stale painted canvas only when orientation/crop/photo changed
       state.hasPaintedPreview = false;
       livePaintedWrap.classList.add("hidden");
       liveCompareHandle.classList.add("hidden");
@@ -485,7 +434,6 @@
       const { rgb, width, height, dataUrl } = extractWorkingRgb(
         state.sourceImg,
         state.rotate,
-        state.framing,
         PREVIEW_MAX_DIM,
         true
       );
@@ -503,7 +451,6 @@
           rgbBuffer: rgb.buffer,
           width,
           height,
-          preset: state.preset,
           nColors: state.nColors,
         },
         [rgb.buffer]
@@ -513,7 +460,6 @@
         type: "preview",
         requestId: reqId,
         photoKey: key,
-        preset: state.preset,
         nColors: state.nColors,
       });
     }
@@ -551,7 +497,6 @@
       state.hasPaintedPreview = false;
       setLiveCompareSplit(42);
       goToStep(2);
-      // Immediately compute the first live painted preview!
       requestLivePreview(true);
     };
     img.onerror = () => {
@@ -600,28 +545,7 @@
     requestLivePreview(true);
   });
 
-  rotateLeftBtn.addEventListener("click", () => {
-    state.rotate = (state.rotate + 270) % 360;
-    requestLivePreview(true);
-  });
-
-  // Painting Controls (Step 2) — every change auto-updates the live comparison!
-  presetBtns.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      presetBtns.forEach((b) => {
-        b.classList.remove("active");
-        b.setAttribute("aria-pressed", "false");
-      });
-      btn.classList.add("active");
-      btn.setAttribute("aria-pressed", "true");
-      state.preset = btn.dataset.preset;
-      state.nColors = parseInt(btn.dataset.colors, 10);
-      colorsSlider.value = String(state.nColors);
-      colorsValue.textContent = `${state.nColors} cores`;
-      requestLivePreview(false);
-    });
-  });
-
+  // Painting Control (Step 2) — single control for color count
   colorsSlider.addEventListener("input", () => {
     state.nColors = parseInt(colorsSlider.value, 10);
     colorsValue.textContent = `${state.nColors} cores`;
@@ -630,16 +554,6 @@
     state.sliderDebounceTimer = setTimeout(() => {
       requestLivePreview(false);
     }, 130);
-  });
-
-  framingBtns.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      if (state.framing === btn.dataset.framing) return;
-      framingBtns.forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
-      state.framing = btn.dataset.framing;
-      requestLivePreview(true);
-    });
   });
 
   goToStep3Btn.addEventListener("click", () => {
@@ -681,7 +595,6 @@
         const { rgb, width, height, dataUrl } = extractWorkingRgb(
           state.sourceImg,
           state.rotate,
-          state.framing,
           FINAL_MAX_DIM,
           true
         );
@@ -697,7 +610,6 @@
             rgbBuffer: rgb.buffer,
             width,
             height,
-            preset: state.preset,
             nColors: state.nColors,
             tintedCanvas: state.tintedCanvas,
             fontRegularUrl,
@@ -744,7 +656,7 @@
     const orient = m.isLandscape ? "A3 Paisagem" : "A3 Retrato";
     const wCm = (m.canvasWMm / 10).toFixed(1).replace(".", ",");
     const hCm = (m.canvasHMm / 10).toFixed(1).replace(".", ",");
-    resultHeading.textContent = `${m.titlePt} · ${m.nColors} cores`;
+    resultHeading.textContent = `Pintura por Número · ${m.nColors} cores`;
     resultStats.textContent = `${m.nRegions} áreas numeradas · ${orient} (${wCm} × ${hCm} cm) · PDF ${m.pdfSizeKb} KB`;
 
     downloadPdfBtn.href = pdfUrl;

@@ -708,41 +708,10 @@ img {
   object-fit: contain;
 }
 
-.zoom-frame-overlay {
-  position: absolute;
-  inset: 7%;
-  border: 2px dashed rgba(255, 255, 255, 0.9);
-  border-radius: 8px;
-  box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.34);
-  pointer-events: none;
-  display: flex;
-  align-items: flex-start;
-  justify-content: flex-end;
-  padding: 6px;
-}
-
-.zoom-frame-overlay span {
-  background: rgba(34, 30, 26, 0.78);
-  color: #fff;
-  font-size: 0.74rem;
-  font-weight: 600;
-  padding: 3px 8px;
-  border-radius: 999px;
-}
-
 .photo-toolbar {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
-  gap: 8px;
-}
-
-.photo-hint {
-  margin: 0;
-  font-size: 0.86rem;
-  color: var(--ink-soft);
-  background: var(--bg);
-  padding: 10px 12px;
-  border-radius: var(--radius-sm);
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
 }
 
 /* Form Controls */

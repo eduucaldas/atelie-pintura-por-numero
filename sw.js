@@ -1,4 +1,4 @@
-const CACHE_NAME = "atelie-pbn-v2";
+const CACHE_NAME = "atelie-pbn-v3";
 const CORE_ASSETS = [
   "./",
   "./index.html",

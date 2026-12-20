@@ -1049,9 +1049,14 @@ const PRESETS = {
   },
 };
 
+function computeMinDeForColors(nColors, baseMinDe) {
+  return Math.min(baseMinDe, Math.max(4.4, 7.6 - nColors * 0.09));
+}
+
 function runPbnFromRgb(rawRgb, W, H, options = {}, onProgress = () => {}) {
   const preset = PRESETS[options.preset] || PRESETS.classico;
   const nColors = clamp(parseInt(options.nColors || preset.nColors, 10) || preset.nColors, 10, 32);
+  const minDe = computeMinDeForColors(nColors, preset.minDe);
   const tintedCanvas = Boolean(options.tintedCanvas);
 
   const isLandscape = W >= H;
@@ -1130,7 +1135,7 @@ function runPbnFromRgb(rawRgb, W, H, options = {}, onProgress = () => {}) {
   onProgress(45, `Selecionando as ${nColors} cores ideais em CIELAB...`);
 
   let { labelMap, paletteRgb, paletteLab } = quantizeWeightedLab(
-    filtered, skinMask, detailMask, W, H, nColors, preset.minDe
+    filtered, skinMask, detailMask, W, H, nColors, minDe
   );
 
   onProgress(60, "Agrupando formas pintáveis e limpando micro-pontinhos...");
@@ -1337,6 +1342,7 @@ function renderPreviewFromSession(session, options = {}) {
     session.presetCache[preset.id] = cached;
   }
 
+  const minDe = computeMinDeForColors(nColors, preset.minDe);
   let { labelMap, paletteRgb, paletteLab } = quantizeWeightedLab(
     cached.filtered,
     masks.skinMask,
@@ -1344,7 +1350,7 @@ function renderPreviewFromSession(session, options = {}) {
     W,
     H,
     nColors,
-    preset.minDe,
+    minDe,
     { labImg: cached.labImg, maxSamples: 11000, maxIters: 18 }
   );
 

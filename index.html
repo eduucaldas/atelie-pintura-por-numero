@@ -43,7 +43,7 @@
     <section id="heroSection" class="hero">
       <h1>Transforme qualquer foto em uma Pintura por Número</h1>
       <p class="hero-lead">
-        Escolha uma foto, compare o resultado ao vivo enquanto ajusta cores e detalhes,
+        Escolha uma foto, compare o resultado ao vivo enquanto escolhe a quantidade de cores,
         e gere um <strong>PDF A3 de 3 páginas</strong> com tela numerada em vetor,
         gabarito colorido e receitas para misturar cada cor com 8 tintas básicas.
       </p>
@@ -111,10 +111,10 @@
     </section>
 
     <!-- =================================================================== -->
-    <!-- STEP 2: LIVE COMPARISON PREVIEW + PAINTING-CHANGING CONTROLS        -->
+    <!-- STEP 2: LIVE COMPARISON PREVIEW + PAINTING CONTROLS                 -->
     <!-- =================================================================== -->
     <section id="step2Section" class="step-section studio-grid hidden" aria-label="Passo 2: Ajuste a pintura ao vivo">
-      <!-- Live Before/After Comparison Preview (sticky on mobile & desktop!) -->
+      <!-- Live Before/After Comparison Preview (sticky on mobile & desktop) -->
       <div class="preview-column">
         <div class="card live-preview-card">
           <div class="live-preview-head">
@@ -160,56 +160,23 @@
         <!-- Quick Orientation & Change Photo Toolbar -->
         <div class="card photo-actions-card">
           <div class="photo-toolbar">
-            <button id="rotateLeftBtn" type="button" class="btn btn-secondary btn-compact">
-              <span aria-hidden="true">↶</span> Girar esq.
-            </button>
             <button id="rotateRightBtn" type="button" class="btn btn-secondary btn-compact">
               Girar 90° <span aria-hidden="true">↻</span>
             </button>
             <label for="photoInput" class="btn btn-ghost btn-compact">Trocar foto</label>
           </div>
-          <p class="photo-hint">
-            Foto deitada? Toque em <strong>Girar 90° ↻</strong> até os rostos ficarem em pé.
-          </p>
         </div>
       </div>
 
-      <!-- Painting Controls Column (only choices that change the painting itself) -->
+      <!-- Painting Controls Column (one clean control per action) -->
       <div class="card controls-card">
         <div class="card-head">
           <span class="step-num">2</span>
           <div>
             <h2>Ajuste a sua pintura</h2>
-            <p class="muted">Cada mudança atualiza a comparação acima em poucos instantes</p>
+            <p class="muted">A comparação acima atualiza automaticamente em poucos instantes</p>
           </div>
         </div>
-
-        <fieldset class="field-group">
-          <legend class="field-label">Nível de detalhe</legend>
-          <div class="preset-list" role="radiogroup" aria-label="Nível de detalhe">
-            <button type="button" class="preset-btn active" data-preset="classico" data-colors="20" aria-pressed="true">
-              <span class="preset-top">
-                <strong>Clássico Equilibrado</strong>
-                <span class="preset-tag">20 cores</span>
-              </span>
-              <span class="preset-desc">Ótimo equilíbrio entre rostos expressivos e áreas confortáveis de pintar.</span>
-            </button>
-            <button type="button" class="preset-btn" data-preset="detalhado" data-colors="28" aria-pressed="false">
-              <span class="preset-top">
-                <strong>Retrato Detalhado</strong>
-                <span class="preset-tag">28 cores</span>
-              </span>
-              <span class="preset-desc">Mais nuances de pele, volume nas roupas e acabamento bem realista.</span>
-            </button>
-            <button type="button" class="preset-btn" data-preset="artistico" data-colors="16" aria-pressed="false">
-              <span class="preset-top">
-                <strong>Artístico &amp; Relaxante</strong>
-                <span class="preset-tag">16 cores</span>
-              </span>
-              <span class="preset-desc">Menos tintas para misturar, formas amplas e cores levemente mais vivas.</span>
-            </button>
-          </div>
-        </fieldset>
 
         <div class="field-group">
           <div class="slider-header">
@@ -221,15 +188,6 @@
             <span>12 (mais simples)</span>
             <span>32 (mais fiel)</span>
           </div>
-        </div>
-
-        <div class="field-group">
-          <span class="field-label">Enquadramento</span>
-          <div class="segmented" role="group" aria-label="Enquadramento">
-            <button type="button" class="seg-btn active" data-framing="full">Foto inteira</button>
-            <button type="button" class="seg-btn" data-framing="zoom">Zoom suave</button>
-          </div>
-          <p class="field-help">“Zoom suave” aproxima os rostos e reduz as bordas do fundo.</p>
         </div>
 
         <button id="goToStep3Btn" type="button" class="btn btn-primary btn-large">
@@ -254,7 +212,7 @@
           <img id="approvedThumbImg" alt="Prévia da pintura aprovada" />
         </div>
         <p id="approvedSummaryText" class="approved-summary">
-          Clássico Equilibrado · 20 cores · Foto inteira
+          Paleta de 20 cores
         </p>
       </div>
 
@@ -325,7 +283,7 @@
       <div class="card download-banner">
         <div class="download-info">
           <p class="eyebrow">Sua pintura ficou pronta</p>
-          <h2 id="resultHeading">Clássico Equilibrado · 20 cores</h2>
+          <h2 id="resultHeading">Pintura por Número · 20 cores</h2>
           <p id="resultStats" class="muted">280 áreas numeradas · A3 Paisagem (36,4 × 27,3 cm)</p>
         </div>
         <div class="download-actions">
