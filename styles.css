@@ -610,49 +610,6 @@ img {
   color: var(--ink-muted);
 }
 
-.style-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
-}
-
-.style-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-family: inherit;
-  font-size: 0.85rem;
-  font-weight: 700;
-  color: var(--ink-soft);
-  background: var(--bg);
-  border: 1.5px solid var(--border);
-  border-radius: 999px;
-  min-height: 38px;
-  padding: 5px 12px 5px 8px;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
-}
-
-.style-chip:hover {
-  border-color: var(--border-strong);
-  color: var(--ink);
-}
-
-.style-chip.active {
-  background: var(--primary-soft);
-  border-color: var(--primary);
-  color: var(--primary);
-}
-
-.style-dot {
-  width: 15px;
-  height: 15px;
-  border-radius: 50%;
-  border: 1px solid rgba(0, 0, 0, 0.18);
-  flex-shrink: 0;
-}
-
 .chip-row {
   display: grid;
   grid-template-columns: repeat(4, 1fr);

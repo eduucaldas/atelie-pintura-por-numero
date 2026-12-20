@@ -22,7 +22,6 @@ const {
   namePalettePt,
 } = require("./pigmentMixer");
 const { computeTilingLayout } = require("./tiling");
-const { applyColorStyleToLab } = require("./colorStyles");
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
@@ -1235,15 +1234,7 @@ function runPbnFromRgb(rawRgb, W, H, options = {}, onProgress = () => {}) {
     }
   }
 
-  const colorStyle = options.colorStyle || "natural";
-  const styleIntensity = Number.isFinite(Number(options.styleIntensity))
-    ? clamp(Number(options.styleIntensity), 0, 100)
-    : 80;
-
   onProgress(45, `Definindo paleta de ${nColors} cores…`);
-
-  const baseLabImg = computeLabImage(filtered, W, H);
-  const styledLabImg = applyColorStyleToLab(baseLabImg, colorStyle, styleIntensity);
 
   let { labelMap, paletteRgb, paletteLab } = quantizeWeightedLab(
     filtered,
@@ -1252,8 +1243,7 @@ function runPbnFromRgb(rawRgb, W, H, options = {}, onProgress = () => {}) {
     W,
     H,
     nColors,
-    minDe,
-    { labImg: styledLabImg }
+    minDe
   );
 
   onProgress(60, "Limpando micro-áreas para facilitar a pintura…");
@@ -1467,12 +1457,6 @@ function renderPreviewFromSession(session, options = {}) {
     session.presetCache[preset.id] = cached;
   }
 
-  const colorStyle = options.colorStyle || "natural";
-  const styleIntensity = Number.isFinite(Number(options.styleIntensity))
-    ? clamp(Number(options.styleIntensity), 0, 100)
-    : 80;
-  const styledLab = applyColorStyleToLab(cached.labImg, colorStyle, styleIntensity);
-
   const minDe = computeMinDeForColors(nColors, preset.minDe);
   let { labelMap, paletteRgb, paletteLab } = quantizeWeightedLab(
     cached.filtered,
@@ -1482,7 +1466,7 @@ function renderPreviewFromSession(session, options = {}) {
     H,
     nColors,
     minDe,
-    { labImg: styledLab, maxSamples: 11000, maxIters: 18 }
+    { labImg: cached.labImg, maxSamples: 11000, maxIters: 18 }
   );
 
   const areaScale = scale * scale;

@@ -16,8 +16,6 @@
     framedPreviewUrl: null,
     resultUrls: { painted: null, outline: null, pdf: null },
     nColors: 20,
-    colorStyle: "natural",
-    styleIntensity: 80,
     rotate: 0,
     canvasWCm: 50,
     canvasHCm: 40,
@@ -72,10 +70,6 @@
   const rotateRightBtn = document.getElementById("rotateRightBtn");
 
   // Step 2 Painting controls
-  const styleChips = document.querySelectorAll("#styleChipsRow .style-chip");
-  const intensityGroup = document.getElementById("intensityGroup");
-  const intensitySlider = document.getElementById("intensitySlider");
-  const intensityValue = document.getElementById("intensityValue");
   const colorsSlider = document.getElementById("colorsSlider");
   const colorsValue = document.getElementById("colorsValue");
   const goToStep3Btn = document.getElementById("goToStep3Btn");
@@ -270,19 +264,10 @@
     });
   }
 
-  function activeStyleLabel() {
-    const btn = Array.from(styleChips).find((b) => b.dataset.style === state.colorStyle);
-    return btn ? btn.textContent.trim() : "";
-  }
-
   function updateTilingSummary() {
     const colCount = state.hasPaintedPreview ? state.lastPreviewPaletteCount : state.nColors;
     const est = estimateTiling(state.canvasWCm, state.canvasHCm, state.paperId, colCount);
-    const sizeLabel = `${fmtCm(state.canvasWCm)}×${fmtCm(state.canvasHCm)}\u00A0cm`;
-    approvedSummaryText.textContent =
-      state.colorStyle && state.colorStyle !== "natural"
-        ? `${activeStyleLabel()} · ${sizeLabel}`
-        : `${colCount} cores · ${sizeLabel}`;
+    approvedSummaryText.textContent = `${colCount} cores · ${fmtCm(state.canvasWCm)}×${fmtCm(state.canvasHCm)} cm`;
     if (est.count === 1) {
       tilingSummary.innerHTML = `<strong>1 folha ${state.paperId} (sem emendas)</strong> · ${est.totalPages} páginas no total`;
     } else {
@@ -867,8 +852,6 @@
           width,
           height,
           nColors: state.nColors,
-          colorStyle: state.colorStyle,
-          styleIntensity: state.styleIntensity,
         },
         [rgb.buffer]
       );
@@ -878,8 +861,6 @@
         requestId: reqId,
         photoKey: key,
         nColors: state.nColors,
-        colorStyle: state.colorStyle,
-        styleIntensity: state.styleIntensity,
       });
     }
   }
@@ -968,37 +949,6 @@
     state.cropOffsetY = 0.4;
     syncCanvasPresetsOrientation(true);
     requestLivePreview(true);
-  });
-
-  styleChips.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const nextStyle = btn.dataset.style || "natural";
-      if (state.colorStyle === nextStyle) return;
-      state.colorStyle = nextStyle;
-      styleChips.forEach((b) => {
-        const on = b === btn;
-        b.classList.toggle("active", on);
-        b.setAttribute("aria-pressed", on ? "true" : "false");
-      });
-      const isArtistic = nextStyle !== "natural";
-      intensityGroup.classList.toggle("hidden", !isArtistic);
-      if (isArtistic && state.styleIntensity < 20) {
-        state.styleIntensity = 80;
-        intensitySlider.value = "80";
-        intensityValue.textContent = "80%";
-      }
-      requestLivePreview(false);
-    });
-  });
-
-  intensitySlider.addEventListener("input", () => {
-    state.styleIntensity = parseInt(intensitySlider.value, 10);
-    intensityValue.textContent = `${state.styleIntensity}%`;
-    clearTimeout(state.sliderDebounceTimer);
-    setLiveUpdating(true, "Atualizando…");
-    state.sliderDebounceTimer = setTimeout(() => {
-      requestLivePreview(false);
-    }, 130);
   });
 
   colorsSlider.addEventListener("input", () => {
@@ -1116,8 +1066,6 @@
             width,
             height,
             nColors: state.nColors,
-            colorStyle: state.colorStyle,
-            styleIntensity: state.styleIntensity,
             tintedCanvas: state.tintedCanvas,
             canvasWMm: state.canvasWCm * 10,
             canvasHMm: state.canvasHCm * 10,
