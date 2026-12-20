@@ -1,13 +1,22 @@
 "use strict";
 
 (() => {
-  const MAX_WORK_DIM = 1060;
+  const PREVIEW_MAX_DIM = 440;
+  const FINAL_MAX_DIM = 1060;
+
+  const PRESET_LABELS = {
+    classico: "Clássico Equilibrado",
+    detalhado: "Retrato Detalhado",
+    artistico: "Artístico & Relaxante",
+  };
 
   const state = {
+    step: 1,
+    photoId: 0,
     sourceImg: null,
     sourceUrl: null,
-    rotatedPreviewUrl: null,
     framedPreviewUrl: null,
+    approvedThumbUrl: null,
     resultUrls: { painted: null, outline: null, pdf: null },
     preset: "classico",
     nColors: 20,
@@ -17,38 +26,72 @@
     outlineZoom: 100,
     basePigments: [],
     worker: null,
-    busy: false,
+    busyFinal: false,
+    // Live preview worker coordination
+    workerPhotoKey: null,
+    previewInFlight: false,
+    pendingPreview: null,
+    previewReqSeq: 0,
+    latestAppliedReqId: 0,
+    sliderDebounceTimer: null,
+    hasPaintedPreview: false,
+    lastPreviewPaletteCount: 20,
   };
 
   // Elements
+  const heroSection = document.getElementById("heroSection");
+  const stepperItems = document.querySelectorAll(".stepper-item");
+  const errorBanner = document.getElementById("errorBanner");
+
   const photoInput = document.getElementById("photoInput");
   const dropzone = document.getElementById("dropzone");
-  const photoPreviewWrap = document.getElementById("photoPreviewWrap");
-  const photoPreviewImg = document.getElementById("photoPreviewImg");
-  const zoomFrameOverlay = document.getElementById("zoomFrameOverlay");
+
+  const step1Section = document.getElementById("step1Section");
+  const step2Section = document.getElementById("step2Section");
+  const step3Section = document.getElementById("step3Section");
+  const progressSection = document.getElementById("progressSection");
+  const resultsSection = document.getElementById("resultsSection");
+
+  // Step 2 Live Comparison elements
+  const liveStatusPill = document.getElementById("liveStatusPill");
+  const liveStatusText = document.getElementById("liveStatusText");
+  const liveOriginalImg = document.getElementById("liveOriginalImg");
+  const livePaintedWrap = document.getElementById("livePaintedWrap");
+  const livePaintedCanvas = document.getElementById("livePaintedCanvas");
+  const liveCompareHandle = document.getElementById("liveCompareHandle");
+  const liveCompareRange = document.getElementById("liveCompareRange");
+  const livePaletteWrap = document.getElementById("livePaletteWrap");
+  const livePaletteStrip = document.getElementById("livePaletteStrip");
   const rotateLeftBtn = document.getElementById("rotateLeftBtn");
   const rotateRightBtn = document.getElementById("rotateRightBtn");
 
+  // Step 2 Painting controls
   const presetBtns = document.querySelectorAll(".preset-btn");
   const colorsSlider = document.getElementById("colorsSlider");
   const colorsValue = document.getElementById("colorsValue");
   const framingBtns = document.querySelectorAll("[data-framing]");
-  const tintedBtns = document.querySelectorAll("[data-tinted]");
-  const generateBtn = document.getElementById("generateBtn");
-  const errorBanner = document.getElementById("errorBanner");
+  const goToStep3Btn = document.getElementById("goToStep3Btn");
 
-  const studioSection = document.getElementById("studioSection");
-  const progressSection = document.getElementById("progressSection");
+  // Step 3 Print & PDF controls
+  const backToStep2Btn = document.getElementById("backToStep2Btn");
+  const approvedThumbImg = document.getElementById("approvedThumbImg");
+  const approvedSummaryText = document.getElementById("approvedSummaryText");
+  const tintedBtns = document.querySelectorAll("[data-tinted]");
+  const step3BaseTubesStrip = document.getElementById("step3BaseTubesStrip");
+  const generateBtn = document.getElementById("generateBtn");
+
+  // Progress elements
   const progressMessage = document.getElementById("progressMessage");
   const progressBar = document.getElementById("progressBar");
   const progressPct = document.getElementById("progressPct");
 
-  const resultsSection = document.getElementById("resultsSection");
+  // Results elements
   const resultHeading = document.getElementById("resultHeading");
   const resultStats = document.getElementById("resultStats");
   const downloadPdfBtn = document.getElementById("downloadPdfBtn");
   const viewPdfBtn = document.getElementById("viewPdfBtn");
   const tryAnotherBtn = document.getElementById("tryAnotherBtn");
+  const backToPrintBtn = document.getElementById("backToPrintBtn");
 
   const tabBtns = document.querySelectorAll(".tab-btn");
   const panelPainted = document.getElementById("panelPainted");
@@ -72,7 +115,12 @@
   const recipesGrid = document.getElementById("recipesGrid");
 
   // Register offline Service Worker when hosted over http(s)
-  if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
+  if (
+    "serviceWorker" in navigator &&
+    (location.protocol === "https:" ||
+      location.hostname === "localhost" ||
+      location.hostname === "127.0.0.1")
+  ) {
     window.addEventListener("load", () => {
       navigator.serviceWorker.register("./sw.js").catch(() => {});
     });
@@ -80,7 +128,9 @@
 
   function revokeUrl(url) {
     if (url && url.startsWith("blob:")) {
-      try { URL.revokeObjectURL(url); } catch (_) {}
+      try {
+        URL.revokeObjectURL(url);
+      } catch (_) {}
     }
   }
 
@@ -91,20 +141,137 @@
     state.resultUrls = { painted: null, outline: null, pdf: null };
   }
 
+  function currentPhotoKey() {
+    return `${state.photoId}:${state.rotate}:${state.framing}`;
+  }
+
+  function showError(msg) {
+    if (!msg) {
+      errorBanner.classList.add("hidden");
+      errorBanner.textContent = "";
+      return;
+    }
+    errorBanner.textContent = msg;
+    errorBanner.classList.remove("hidden");
+  }
+
+  function setLiveStatus(mode, text) {
+    liveStatusPill.classList.toggle("is-updating", mode === "updating");
+    liveStatusPill.classList.toggle("is-ready", mode === "ready");
+    liveStatusText.textContent = text;
+  }
+
+  function setProgress(pct, msg) {
+    const p = Math.max(4, Math.min(100, Math.round(pct)));
+    progressBar.style.width = `${p}%`;
+    progressPct.textContent = `${p}%`;
+    if (msg) progressMessage.textContent = msg;
+  }
+
+  function updateStepper(activeStep) {
+    const hasPhoto = Boolean(state.sourceImg);
+    stepperItems.forEach((btn) => {
+      const s = parseInt(btn.dataset.step, 10);
+      const isCurrent = s === activeStep;
+      const isDone = hasPhoto && s < activeStep;
+      btn.classList.toggle("active", isCurrent);
+      btn.classList.toggle("done", isDone);
+      btn.disabled = s > 1 && !hasPhoto;
+      if (isCurrent) btn.setAttribute("aria-current", "step");
+      else btn.removeAttribute("aria-current");
+    });
+  }
+
+  const liveCompareBox = document.getElementById("liveCompareBox");
+
+  function goToStep(stepNum, scrollTop = true) {
+    state.step = stepNum;
+    showError("");
+
+    heroSection.classList.toggle("hero-compact", stepNum > 1);
+    step1Section.classList.toggle("hidden", stepNum !== 1);
+    step2Section.classList.toggle("hidden", stepNum !== 2);
+    step3Section.classList.toggle("hidden", stepNum !== 3);
+    progressSection.classList.toggle("hidden", stepNum !== 4);
+    resultsSection.classList.toggle("hidden", stepNum !== 5);
+
+    updateStepper(Math.min(3, stepNum));
+
+    if (stepNum === 3) {
+      updateApprovedSummary();
+    }
+
+    if (scrollTop) {
+      if (stepNum <= 3) {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      } else {
+        const target = stepNum === 4 ? progressSection : resultsSection;
+        target.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    }
+  }
+
+  stepperItems.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (state.busyFinal) return;
+      const s = parseInt(btn.dataset.step, 10);
+      if (s === 1) {
+        goToStep(1);
+      } else if (state.sourceImg) {
+        goToStep(s);
+      }
+    });
+  });
+
+  function updateApprovedSummary() {
+    const presetName = PRESET_LABELS[state.preset] || "Clássico Equilibrado";
+    const framingName = state.framing === "zoom" ? "Zoom suave" : "Foto inteira";
+    const colCount = state.hasPaintedPreview ? state.lastPreviewPaletteCount : state.nColors;
+    approvedSummaryText.textContent = `${presetName} · ${colCount} cores · ${framingName}`;
+    if (state.hasPaintedPreview && livePaintedCanvas.width > 0) {
+      state.approvedThumbUrl = livePaintedCanvas.toDataURL("image/jpeg", 0.9);
+      approvedThumbImg.src = state.approvedThumbUrl;
+    } else if (state.framedPreviewUrl) {
+      approvedThumbImg.src = state.framedPreviewUrl;
+    }
+  }
+
+  function renderBaseTubesInto(container) {
+    if (!container) return;
+    container.innerHTML = "";
+    state.basePigments.forEach((p) => {
+      const pill = document.createElement("span");
+      pill.className = "tube-pill";
+      pill.innerHTML = `<span class="tube-dot" style="background:${p.swatch_hex}"></span>${p.name_pt}`;
+      container.appendChild(pill);
+    });
+  }
+
+  function renderAllBaseTubes() {
+    renderBaseTubesInto(step3BaseTubesStrip);
+    renderBaseTubesInto(baseTubesStrip);
+  }
+
   function ensureWorker() {
     if (state.worker) return state.worker;
     const worker = new Worker("./worker.bundle.js");
     worker.onmessage = handleWorkerMessage;
     worker.onerror = (ev) => {
-      state.busy = false;
-      progressSection.classList.add("hidden");
-      studioSection.classList.remove("hidden");
-      generateBtn.disabled = !state.sourceImg;
+      state.previewInFlight = false;
+      state.pendingPreview = null;
+      state.workerPhotoKey = null;
+      if (state.busyFinal) {
+        state.busyFinal = false;
+        generateBtn.disabled = false;
+        goToStep(3);
+      }
       showError(
         (ev && ev.message) ||
           "Ocorreu um erro ao processar a imagem no navegador. Tente novamente."
       );
-      try { worker.terminate(); } catch (_) {}
+      try {
+        worker.terminate();
+      } catch (_) {}
       state.worker = null;
     };
     state.worker = worker;
@@ -118,7 +285,54 @@
 
     if (msg.type === "config") {
       state.basePigments = msg.basePigments || [];
-      renderBaseTubes();
+      renderAllBaseTubes();
+      return;
+    }
+
+    if (msg.type === "previewNeedImage") {
+      state.previewInFlight = false;
+      state.workerPhotoKey = null;
+      requestLivePreview(true);
+      return;
+    }
+
+    if (msg.type === "previewError") {
+      state.previewInFlight = false;
+      setLiveStatus("ready", "Tente ajustar novamente");
+      flushPendingPreview();
+      return;
+    }
+
+    if (msg.type === "previewDone") {
+      state.previewInFlight = false;
+      const expectedKey = currentPhotoKey();
+      if (msg.photoKey === expectedKey && msg.requestId >= state.latestAppliedReqId) {
+        state.latestAppliedReqId = msg.requestId;
+        state.hasPaintedPreview = true;
+        state.lastPreviewPaletteCount = msg.nColors;
+
+        livePaintedCanvas.width = msg.width;
+        livePaintedCanvas.height = msg.height;
+        const ctx = livePaintedCanvas.getContext("2d");
+        const imgData = new ImageData(
+          new Uint8ClampedArray(msg.rgbaBuffer),
+          msg.width,
+          msg.height
+        );
+        ctx.putImageData(imgData, 0, 0);
+
+        livePaintedWrap.classList.remove("hidden");
+        liveCompareHandle.classList.remove("hidden");
+        renderLivePalette(msg.paletteHexes || []);
+
+        const secs = (msg.durationMs / 1000).toFixed(1).replace(".", ",");
+        setLiveStatus("ready", `${msg.nColors} cores · ${secs}s`);
+
+        if (state.step === 3) {
+          updateApprovedSummary();
+        }
+      }
+      flushPendingPreview();
       return;
     }
 
@@ -128,16 +342,15 @@
     }
 
     if (msg.type === "error") {
-      state.busy = false;
-      progressSection.classList.add("hidden");
-      studioSection.classList.remove("hidden");
-      generateBtn.disabled = !state.sourceImg;
+      state.busyFinal = false;
+      generateBtn.disabled = false;
+      goToStep(3);
       showError(msg.error || "Não foi possível gerar a pintura. Tente novamente.");
       return;
     }
 
     if (msg.type === "done") {
-      state.busy = false;
+      state.busyFinal = false;
       setProgress(100, "Pronto!");
       renderResults(msg);
     }
@@ -148,34 +361,23 @@
     ensureWorker();
   } catch (_) {}
 
-  function renderBaseTubes() {
-    baseTubesStrip.innerHTML = "";
-    state.basePigments.forEach((p) => {
-      const pill = document.createElement("span");
-      pill.className = "tube-pill";
-      pill.innerHTML = `<span class="tube-dot" style="background:${p.swatch_hex}"></span>${p.name_pt}`;
-      baseTubesStrip.appendChild(pill);
-    });
-  }
-
-  function showError(msg) {
-    if (!msg) {
-      errorBanner.classList.add("hidden");
-      errorBanner.textContent = "";
+  function renderLivePalette(hexes) {
+    livePaletteStrip.innerHTML = "";
+    if (!hexes.length) {
+      livePaletteWrap.classList.add("hidden");
       return;
     }
-    errorBanner.textContent = msg;
-    errorBanner.classList.remove("hidden");
+    hexes.forEach((hex, idx) => {
+      const dot = document.createElement("span");
+      dot.className = "live-swatch";
+      dot.style.background = hex;
+      dot.title = `Cor ${idx + 1} (${hex})`;
+      livePaletteStrip.appendChild(dot);
+    });
+    livePaletteWrap.classList.remove("hidden");
   }
 
-  function setProgress(pct, msg) {
-    const p = Math.max(4, Math.min(100, Math.round(pct)));
-    progressBar.style.width = `${p}%`;
-    progressPct.textContent = `${p}%`;
-    if (msg) progressMessage.textContent = msg;
-  }
-
-  // Render rotated image to canvas (modern browsers auto-apply EXIF orientation on HTMLImageElement)
+  // Render rotated image to canvas (browsers auto-apply EXIF orientation on HTMLImageElement)
   function drawRotatedCanvas(img, deg, maxDim) {
     const normDeg = ((deg % 360) + 360) % 360;
     const swap = normDeg === 90 || normDeg === 270;
@@ -197,24 +399,10 @@
     return canvas;
   }
 
-  function renderRotatedPreview() {
-    if (!state.sourceImg) return;
-    const canvas = drawRotatedCanvas(state.sourceImg, state.rotate, 900);
-    state.rotatedPreviewUrl = canvas.toDataURL("image/jpeg", 0.88);
-    photoPreviewImg.src = state.rotatedPreviewUrl;
-  }
-
-  /**
-   * Prepare tightly-packed RGB bytes + matching framed preview URL for the Web Worker.
-   */
-  function extractWorkingRgb(img, deg, framing, maxDim) {
+  function extractWorkingRgb(img, deg, framing, maxDim, includeDataUrl = true) {
     const normDeg = ((deg % 360) + 360) % 360;
-    const swap = normDeg === 90 || normDeg === 270;
-    const nw = img.naturalWidth || img.width;
-    const nh = img.naturalHeight || img.height;
-
-    // First orient onto an intermediate canvas (capped at 2200px so mobile Safari never runs out of canvas RAM)
-    const orientCap = framing === "zoom" ? Math.min(2200, Math.round(maxDim / 0.86) + 4) : maxDim;
+    const orientCap =
+      framing === "zoom" ? Math.min(2200, Math.round(maxDim / 0.86) + 4) : maxDim;
     const rotCanvas = drawRotatedCanvas(img, normDeg, orientCap);
     const rw = rotCanvas.width;
     const rh = rotCanvas.height;
@@ -250,15 +438,97 @@
       rgb[j + 2] = rgba[i + 2];
     }
 
-    const framedPreviewUrl = workCanvas.toDataURL("image/jpeg", 0.90);
-    // Hint GC on large intermediate canvases for iOS Safari
+    const dataUrl = includeDataUrl ? workCanvas.toDataURL("image/jpeg", 0.9) : null;
     if (workCanvas !== rotCanvas) {
       rotCanvas.width = 0;
       rotCanvas.height = 0;
     }
 
-    return { rgb, width: W, height: H, framedPreviewUrl, swap };
+    return { rgb, width: W, height: H, dataUrl };
   }
+
+  function flushPendingPreview() {
+    if (!state.pendingPreview || state.previewInFlight || state.busyFinal) return;
+    const next = state.pendingPreview;
+    state.pendingPreview = null;
+    dispatchLivePreview(next.forceImage);
+  }
+
+  function requestLivePreview(forceImage = false) {
+    if (!state.sourceImg || state.busyFinal) return;
+    setLiveStatus("updating", state.hasPaintedPreview ? "Atualizando prévia..." : "Gerando prévia...");
+
+    if (state.previewInFlight) {
+      state.pendingPreview = {
+        forceImage: Boolean(forceImage || (state.pendingPreview && state.pendingPreview.forceImage)),
+      };
+      return;
+    }
+    dispatchLivePreview(forceImage);
+  }
+
+  function dispatchLivePreview(forceImage) {
+    if (!state.sourceImg || state.busyFinal) return;
+    const key = currentPhotoKey();
+    const needImage = forceImage || state.workerPhotoKey !== key;
+    const reqId = ++state.previewReqSeq;
+    state.previewInFlight = true;
+
+    const worker = ensureWorker();
+
+    if (needImage) {
+      // Hide stale painted canvas only when orientation/crop/photo changed
+      state.hasPaintedPreview = false;
+      livePaintedWrap.classList.add("hidden");
+      liveCompareHandle.classList.add("hidden");
+
+      const { rgb, width, height, dataUrl } = extractWorkingRgb(
+        state.sourceImg,
+        state.rotate,
+        state.framing,
+        PREVIEW_MAX_DIM,
+        true
+      );
+      const ratio = width / Math.max(1, height);
+      liveCompareBox.style.width = `min(100%, calc(var(--preview-max-h) * ${ratio.toFixed(4)}))`;
+      liveOriginalImg.src = dataUrl;
+      state.framedPreviewUrl = dataUrl;
+      state.workerPhotoKey = key;
+
+      worker.postMessage(
+        {
+          type: "preview",
+          requestId: reqId,
+          photoKey: key,
+          rgbBuffer: rgb.buffer,
+          width,
+          height,
+          preset: state.preset,
+          nColors: state.nColors,
+        },
+        [rgb.buffer]
+      );
+    } else {
+      worker.postMessage({
+        type: "preview",
+        requestId: reqId,
+        photoKey: key,
+        preset: state.preset,
+        nColors: state.nColors,
+      });
+    }
+  }
+
+  function setLiveCompareSplit(val) {
+    const v = Math.max(0, Math.min(100, val));
+    liveCompareRange.value = String(v);
+    livePaintedWrap.style.clipPath = `inset(0 0 0 ${v}%)`;
+    liveCompareHandle.style.left = `${v}%`;
+  }
+  setLiveCompareSplit(42);
+  liveCompareRange.addEventListener("input", () =>
+    setLiveCompareSplit(parseInt(liveCompareRange.value, 10))
+  );
 
   function handleSelectedFile(file) {
     if (!file) return;
@@ -276,10 +546,13 @@
     const img = new Image();
     img.onload = () => {
       state.sourceImg = img;
-      renderRotatedPreview();
-      dropzone.classList.add("hidden");
-      photoPreviewWrap.classList.remove("hidden");
-      generateBtn.disabled = false;
+      state.photoId += 1;
+      state.workerPhotoKey = null;
+      state.hasPaintedPreview = false;
+      setLiveCompareSplit(42);
+      goToStep(2);
+      // Immediately compute the first live painted preview!
+      requestLivePreview(true);
     };
     img.onerror = () => {
       revokeUrl(objUrl);
@@ -293,12 +566,10 @@
   photoInput.addEventListener("change", (e) => {
     if (e.target.files && e.target.files[0]) {
       handleSelectedFile(e.target.files[0]);
-      // Reset input value so re-selecting the same photo works
       e.target.value = "";
     }
   });
 
-  // Keyboard activation for dropzone label
   dropzone.addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
@@ -306,7 +577,6 @@
     }
   });
 
-  // Drag-and-drop support
   ["dragenter", "dragover"].forEach((ev) => {
     dropzone.addEventListener(ev, (e) => {
       e.preventDefault();
@@ -327,15 +597,15 @@
 
   rotateRightBtn.addEventListener("click", () => {
     state.rotate = (state.rotate + 90) % 360;
-    renderRotatedPreview();
+    requestLivePreview(true);
   });
 
   rotateLeftBtn.addEventListener("click", () => {
     state.rotate = (state.rotate + 270) % 360;
-    renderRotatedPreview();
+    requestLivePreview(true);
   });
 
-  // Preset buttons
+  // Painting Controls (Step 2) — every change auto-updates the live comparison!
   presetBtns.forEach((btn) => {
     btn.addEventListener("click", () => {
       presetBtns.forEach((b) => {
@@ -348,23 +618,40 @@
       state.nColors = parseInt(btn.dataset.colors, 10);
       colorsSlider.value = String(state.nColors);
       colorsValue.textContent = `${state.nColors} cores`;
+      requestLivePreview(false);
     });
   });
 
   colorsSlider.addEventListener("input", () => {
     state.nColors = parseInt(colorsSlider.value, 10);
     colorsValue.textContent = `${state.nColors} cores`;
+    clearTimeout(state.sliderDebounceTimer);
+    setLiveStatus("updating", "Atualizando prévia...");
+    state.sliderDebounceTimer = setTimeout(() => {
+      requestLivePreview(false);
+    }, 130);
   });
 
   framingBtns.forEach((btn) => {
     btn.addEventListener("click", () => {
+      if (state.framing === btn.dataset.framing) return;
       framingBtns.forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
       state.framing = btn.dataset.framing;
-      zoomFrameOverlay.classList.toggle("hidden", state.framing !== "zoom");
+      requestLivePreview(true);
     });
   });
 
+  goToStep3Btn.addEventListener("click", () => {
+    if (!state.sourceImg) return;
+    goToStep(3);
+  });
+
+  backToStep2Btn.addEventListener("click", () => {
+    goToStep(2);
+  });
+
+  // Output / Print Controls (Step 3)
   tintedBtns.forEach((btn) => {
     btn.addEventListener("click", () => {
       tintedBtns.forEach((b) => b.classList.remove("active"));
@@ -373,33 +660,32 @@
     });
   });
 
-  // Run 100% client-side Web Worker generation
+  // Run full high-res 3-page A3 Vector PDF generation
   generateBtn.addEventListener("click", () => {
-    if (!state.sourceImg || state.busy) {
+    if (!state.sourceImg || state.busyFinal) {
       if (!state.sourceImg) showError("Escolha uma foto antes de gerar a pintura.");
       return;
     }
 
     showError("");
-    state.busy = true;
+    state.busyFinal = true;
+    state.pendingPreview = null;
+    clearTimeout(state.sliderDebounceTimer);
     generateBtn.disabled = true;
 
-    studioSection.classList.add("hidden");
-    resultsSection.classList.add("hidden");
-    progressSection.classList.remove("hidden");
-    setProgress(5, "Preparando a imagem no seu aparelho...");
-    progressSection.scrollIntoView({ behavior: "smooth", block: "center" });
+    goToStep(4);
+    setProgress(5, "Preparando a imagem em alta resolução...");
 
-    // Defer 40ms so browser paints the progress card smoothly before canvas extraction
     setTimeout(() => {
       try {
-        const { rgb, width, height, framedPreviewUrl } = extractWorkingRgb(
+        const { rgb, width, height, dataUrl } = extractWorkingRgb(
           state.sourceImg,
           state.rotate,
           state.framing,
-          MAX_WORK_DIM
+          FINAL_MAX_DIM,
+          true
         );
-        state.framedPreviewUrl = framedPreviewUrl;
+        state.framedPreviewUrl = dataUrl;
 
         const fontRegularUrl = new URL("./fonts/DejaVuSans.ttf", window.location.href).href;
         const fontBoldUrl = new URL("./fonts/DejaVuSans-Bold.ttf", window.location.href).href;
@@ -420,10 +706,9 @@
           [rgb.buffer]
         );
       } catch (err) {
-        state.busy = false;
-        progressSection.classList.add("hidden");
-        studioSection.classList.remove("hidden");
+        state.busyFinal = false;
         generateBtn.disabled = false;
+        goToStep(3);
         showError((err && err.message) || "Erro ao preparar a foto. Tente outra imagem.");
       }
     }, 40);
@@ -469,14 +754,12 @@
     resultPaintedImg.src = paintedUrl;
     resultOutlineImg.src = outlineUrl;
     compareAfterImg.src = paintedUrl;
-    compareBeforeImg.src = state.framedPreviewUrl || state.rotatedPreviewUrl;
+    compareBeforeImg.src = state.framedPreviewUrl;
 
-    // Reset tabs & zoom
     activateTab("painted");
     setOutlineZoom(100);
     setCompareSplit(50);
 
-    // Render interactive mixing recipes
     recipesGrid.innerHTML = "";
     data.recipes.forEach((rec) => {
       const card = document.createElement("article");
@@ -507,13 +790,11 @@
       recipesGrid.appendChild(card);
     });
 
-    progressSection.classList.add("hidden");
-    resultsSection.classList.remove("hidden");
     generateBtn.disabled = false;
-    resultsSection.scrollIntoView({ behavior: "smooth", block: "start" });
+    goToStep(5);
   }
 
-  // Viewer Tabs
+  // Final Result Viewer Tabs
   function activateTab(name) {
     tabBtns.forEach((b) => {
       const on = b.dataset.tab === name;
@@ -543,11 +824,15 @@
     compareBeforeWrap.style.clipPath = `inset(0 ${100 - v}% 0 0)`;
     compareHandle.style.left = `${v}%`;
   }
-  compareRange.addEventListener("input", () => setCompareSplit(parseInt(compareRange.value, 10)));
+  compareRange.addEventListener("input", () =>
+    setCompareSplit(parseInt(compareRange.value, 10))
+  );
 
   tryAnotherBtn.addEventListener("click", () => {
-    resultsSection.classList.add("hidden");
-    studioSection.classList.remove("hidden");
-    studioSection.scrollIntoView({ behavior: "smooth", block: "start" });
+    goToStep(2);
+  });
+
+  backToPrintBtn.addEventListener("click", () => {
+    goToStep(3);
   });
 })();

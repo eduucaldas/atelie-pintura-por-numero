@@ -147,29 +147,36 @@ img {
   background: var(--primary-soft);
 }
 
-#studioSection,
+#step1Section,
+#step2Section,
+#step3Section,
+#progressSection,
 #resultsSection,
 #como-funciona {
-  scroll-margin-top: 82px;
+  scroll-margin-top: 78px;
 }
 
 /* Main & Hero */
 .main-content {
   flex: 1;
-  padding-top: 24px;
+  padding-top: 20px;
   padding-bottom: 48px;
 }
 
 .hero {
   max-width: 720px;
-  margin-bottom: 24px;
+  margin-bottom: 18px;
+}
+
+.hero.hero-compact {
+  display: none;
 }
 
 .hero h1 {
   margin: 0 0 10px;
   font-family: var(--font-display);
   font-weight: 600;
-  font-size: clamp(1.7rem, 4.8vw, 2.55rem);
+  font-size: clamp(1.65rem, 4.8vw, 2.45rem);
   line-height: 1.15;
   letter-spacing: -0.02em;
   color: var(--ink);
@@ -177,23 +184,406 @@ img {
 
 .hero-lead {
   margin: 0;
-  font-size: clamp(0.98rem, 2.4vw, 1.08rem);
+  font-size: clamp(0.96rem, 2.4vw, 1.06rem);
   color: var(--ink-soft);
 }
 
-/* Studio Layout */
+/* 3-Step Journey Stepper */
+.stepper {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 8px 10px;
+  margin-bottom: 16px;
+  box-shadow: var(--shadow-sm);
+}
+
+.stepper-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  padding: 5px 7px;
+  min-height: 36px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+@media (min-width: 440px) {
+  .stepper-item {
+    gap: 7px;
+    font-size: 0.84rem;
+    padding: 6px 10px;
+  }
+}
+
+.stepper-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.stepper-item:not(:disabled):hover {
+  background: var(--bg);
+  color: var(--ink);
+}
+
+.stepper-num {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--bg-accent);
+  color: var(--ink-soft);
+  font-size: 0.75rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.stepper-item.active {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.stepper-item.active .stepper-num {
+  background: var(--primary);
+  color: #ffffff;
+}
+
+.stepper-item.done {
+  color: var(--ink);
+}
+
+.stepper-item.done .stepper-num {
+  background: var(--success);
+  color: #ffffff;
+}
+
+.stepper-line {
+  flex: 1;
+  height: 1.5px;
+  background: var(--border);
+  min-width: 8px;
+}
+
+/* Step 1 Upload Card */
+.upload-card {
+  max-width: 680px;
+  margin: 0 auto;
+}
+
+.privacy-note {
+  margin: 14px 0 0;
+  text-align: center;
+  font-size: 0.84rem;
+  color: var(--ink-muted);
+}
+
+/* Step 2 Studio Layout (Live Comparison + Painting Controls) */
 .studio-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+}
+
+/* On mobile, unwrap .preview-column so .live-preview-card sticks across the entire Step 2 scroll! */
+.preview-column {
+  display: contents;
+}
+
+.live-preview-card {
+  position: sticky;
+  top: 66px;
+  z-index: 20;
+  padding: 12px 14px 12px;
+  box-shadow: 0 8px 24px rgba(34, 30, 26, 0.09);
+}
+
+@media (max-height: 680px) {
+  .live-preview-card {
+    position: static;
+  }
+}
+
+@media (min-width: 900px) {
+  .studio-grid {
+    grid-template-columns: 1.12fr 0.88fr;
+    gap: 24px;
+    align-items: start;
+  }
+
+  .preview-column {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    position: sticky;
+    top: 82px;
+  }
+
+  .live-preview-card {
+    position: static;
+    padding: 18px 20px 16px;
+  }
+}
+
+.live-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.live-preview-title {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 1rem;
+  color: var(--ink);
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--bg-accent);
+  color: var(--ink-soft);
+}
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ink-muted);
+}
+
+.status-pill.is-updating {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.status-pill.is-updating .status-dot {
+  background: var(--primary);
+  animation: pulseDot 0.9s ease-in-out infinite;
+}
+
+.status-pill.is-ready {
+  background: #eaf3ee;
+  color: var(--success);
+}
+
+.status-pill.is-ready .status-dot {
+  background: var(--success);
+}
+
+@keyframes pulseDot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.75); }
+}
+
+.live-compare-stage {
+  --preview-max-h: min(30vh, 238px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #231f1b;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  min-height: 160px;
+}
+
+@media (min-width: 900px) {
+  .live-compare-stage {
+    --preview-max-h: 460px;
+  }
+}
+
+.live-compare-box {
+  position: relative;
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  line-height: 0;
+  user-select: none;
+  touch-action: pan-y;
+}
+
+.live-compare-img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.live-painted-wrap {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  clip-path: inset(0 0 0 42%);
+}
+
+.live-painted-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.live-compare-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 7px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.compare-mid-hint {
+  color: var(--primary);
+  font-weight: 700;
+}
+
+.live-palette-wrap {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.live-palette-strip {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 2px;
+  height: 12px;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+}
+
+.live-swatch {
+  flex: 1;
+  height: 100%;
+  min-width: 4px;
+}
+
+.photo-actions-card {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.field-help {
+  margin: 7px 0 0;
+  font-size: 0.82rem;
+  color: var(--ink-muted);
+  line-height: 1.42;
+}
+
+.field-help-top {
+  margin: 0 0 10px;
+}
+
+/* Step 3 Layout (Approved Summary + Print / PDF Options) */
+.step3-grid {
   display: grid;
   grid-template-columns: 1fr;
   gap: 18px;
 }
 
-@media (min-width: 900px) {
-  .studio-grid {
-    grid-template-columns: 1.05fr 0.95fr;
+@media (min-width: 860px) {
+  .step3-grid {
+    grid-template-columns: 0.82fr 1.18fr;
     gap: 24px;
     align-items: start;
   }
+}
+
+.approved-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.approved-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.approved-head .eyebrow {
+  margin: 0;
+}
+
+.approved-preview-box {
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: #231f1b;
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.approved-preview-box img {
+  width: 100%;
+  max-height: 290px;
+  object-fit: contain;
+}
+
+.approved-summary {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--ink);
+  text-align: center;
+}
+
+.paper-option {
+  background: var(--primary-soft);
+  border: 1.5px solid var(--primary);
+  border-radius: var(--radius-md);
+  padding: 13px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.paper-option-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.96rem;
+  color: var(--ink);
+}
+
+.compact-tubes {
+  margin-bottom: 0;
+  padding: 10px;
+}
+
+.result-secondary-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
 }
 
 /* Cards */

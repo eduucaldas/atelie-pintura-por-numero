@@ -1,16 +1,21 @@
 "use strict";
 
 /**
- * Browser Web Worker entry point — executes the entire Paint-by-Numbers pipeline
- * (segmentation, vectorization, Kubelka-Munk recipes, and 3-page A3 PDF generation)
- * off the main UI thread so phones and tablets stay silky smooth!
+ * Browser Web Worker entry point — handles both:
+ *  1) Sub-second live comparison previews (cached by photoKey + preset)
+ *  2) Full high-resolution Paint-by-Numbers + Kubelka-Munk + 3-page A3 Vector PDF generation
  */
 
-import { runPbnFromRgb } from "./pbnCore";
+import {
+  runPbnFromRgb,
+  createPreviewSession,
+  renderPreviewFromSession,
+} from "./pbnCore";
 import { PIGMENTS, solvePaletteRecipes } from "./pigmentMixer";
 import { buildClientA3Pdf } from "./pdfClientBuilder";
 
 let cachedFonts = null;
+let previewCache = { photoKey: null, session: null };
 
 async function loadFonts(fontRegularUrl, fontBoldUrl) {
   if (cachedFonts) return cachedFonts;
@@ -42,6 +47,55 @@ self.onmessage = async (event) => {
         swatch_hex: p.swatch_hex,
       })),
     });
+    return;
+  }
+
+  // Fast live preview for Step 2 comparison slider
+  if (msg.type === "preview") {
+    const t0 = performance.now();
+    try {
+      const { requestId, photoKey, preset, nColors } = msg;
+      if (msg.rgbBuffer) {
+        const rawRgb = new Uint8Array(msg.rgbBuffer);
+        previewCache = {
+          photoKey,
+          session: createPreviewSession(rawRgb, msg.width, msg.height),
+        };
+      }
+      if (!previewCache.session || previewCache.photoKey !== photoKey) {
+        self.postMessage({
+          type: "previewNeedImage",
+          requestId,
+          photoKey,
+        });
+        return;
+      }
+
+      const res = renderPreviewFromSession(previewCache.session, { preset, nColors });
+      const rgbaCopy = res.rgba.slice();
+      self.postMessage(
+        {
+          type: "previewDone",
+          requestId,
+          photoKey,
+          width: res.width,
+          height: res.height,
+          presetId: res.presetId,
+          titlePt: res.titlePt,
+          nColors: res.nColors,
+          paletteHexes: res.paletteHexes,
+          durationMs: Math.round(performance.now() - t0),
+          rgbaBuffer: rgbaCopy.buffer,
+        },
+        [rgbaCopy.buffer]
+      );
+    } catch (err) {
+      self.postMessage({
+        type: "previewError",
+        requestId: msg.requestId,
+        error: (err && err.message) || "Erro ao atualizar a prévia.",
+      });
+    }
     return;
   }
 
