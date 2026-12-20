@@ -496,47 +496,96 @@ img {
   border-top: 1px solid var(--border);
 }
 
-/* Step 3: Print & PDF */
-.step3-wrap {
-  max-width: 560px;
-  margin: 0 auto;
-  display: flex;
-  flex-direction: column;
+/* Step 3: Print & PDF (Big Crop + A4/A3 Sheet-Split Blueprint) */
+.step3-grid {
+  display: grid;
+  grid-template-columns: 1fr;
   gap: 14px;
 }
 
-.approved-bar {
+.print-preview-card {
+  position: sticky;
+  top: 58px;
+  z-index: 20;
+  padding: 12px;
+  box-shadow: 0 8px 24px rgba(34, 30, 26, 0.08);
+}
+
+@media (max-height: 660px) {
+  .print-preview-card {
+    position: static;
+  }
+}
+
+@media (min-width: 900px) {
+  .step3-grid {
+    grid-template-columns: 1.15fr 0.85fr;
+    gap: 24px;
+    align-items: start;
+  }
+
+  .print-preview-card {
+    top: 74px;
+    padding: 16px;
+  }
+}
+
+.print-preview-head {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 14px;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 9px;
 }
 
-.approved-thumb {
-  width: 54px;
-  height: 54px;
-  border-radius: 10px;
-  object-fit: cover;
-  border: 1px solid var(--border);
-  background: #231f1b;
-  flex-shrink: 0;
-}
-
-.approved-meta {
-  flex: 1;
-  min-width: 0;
-}
-
-.approved-title {
+.print-preview-title {
   margin: 0;
   font-weight: 700;
-  font-size: 0.94rem;
+  font-size: 0.92rem;
   color: var(--ink);
 }
 
-.approved-sub {
-  margin: 1px 0 0;
-  font-size: 0.84rem;
+.print-preview-stage {
+  --bp-max-h: min(32vh, 250px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #231f1b;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  min-height: 150px;
+}
+
+@media (min-width: 900px) {
+  .print-preview-stage {
+    --bp-max-h: 470px;
+  }
+}
+
+.print-preview-canvas {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.print-preview-canvas.is-pannable-x {
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+
+.print-preview-canvas.is-pannable-y {
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.crop-hint {
+  margin: 8px 0 0;
+  text-align: center;
+  font-size: 0.78rem;
+  font-weight: 600;
   color: var(--ink-muted);
 }
 

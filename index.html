@@ -168,17 +168,27 @@
     </section>
 
     <!-- =================================================================== -->
-    <!-- STEP 3: PRINT & PDF                                                 -->
+    <!-- STEP 3: PRINT & PDF (LIVE CROP + A4/A3 SHEET-SPLIT PREVIEW)         -->
     <!-- =================================================================== -->
-    <section id="step3Section" class="step-section step3-wrap hidden" aria-label="Configurar impressão">
-      <!-- Compact Approved Recap Bar -->
-      <div class="card approved-bar">
-        <img id="approvedThumbImg" alt="Prévia da pintura" class="approved-thumb" />
-        <div class="approved-meta">
-          <p class="approved-title">Pintura selecionada</p>
-          <p id="approvedSummaryText" class="approved-sub">20 cores</p>
+    <section id="step3Section" class="step-section step3-grid hidden" aria-label="Configurar impressão">
+      <!-- Live Crop & Sheet-Split Blueprint Preview (sticky on mobile & desktop) -->
+      <div class="card print-preview-card">
+        <div class="print-preview-head">
+          <p id="approvedSummaryText" class="print-preview-title">20 cores · 40×30 cm</p>
+          <button id="backToStep2Btn" type="button" class="btn btn-ghost btn-compact">Editar pintura</button>
         </div>
-        <button id="backToStep2Btn" type="button" class="btn btn-ghost btn-compact">Editar</button>
+
+        <div class="print-preview-stage">
+          <canvas
+            id="printPreviewCanvas"
+            class="print-preview-canvas"
+            aria-label="Prévia do recorte da tela e divisão em folhas"
+          ></canvas>
+        </div>
+
+        <p id="cropHintText" class="crop-hint hidden">
+          Arraste a moldura para ajustar o corte
+        </p>
       </div>
 
       <!-- Print Options -->

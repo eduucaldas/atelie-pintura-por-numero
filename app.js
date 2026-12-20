@@ -19,6 +19,8 @@
     rotate: 0,
     canvasWCm: 40,
     canvasHCm: 30,
+    cropOffsetX: 0.5,
+    cropOffsetY: 0.4,
     paperId: "A4",
     tintedCanvas: false,
     outlineZoom: 100,
@@ -74,7 +76,8 @@
 
   // Step 3 Print & PDF controls
   const backToStep2Btn = document.getElementById("backToStep2Btn");
-  const approvedThumbImg = document.getElementById("approvedThumbImg");
+  const printPreviewCanvas = document.getElementById("printPreviewCanvas");
+  const cropHintText = document.getElementById("cropHintText");
   const approvedSummaryText = document.getElementById("approvedSummaryText");
   const canvasPresetBtns = document.querySelectorAll("#canvasPresetRow .chip-btn");
   const canvasWidthInput = document.getElementById("canvasWidthInput");
@@ -179,7 +182,17 @@
     return Number.isInteger(r) ? String(r) : r.toFixed(1).replace(".", ",");
   }
 
-  // Exact mirror of src/tiling.js for instant live Step 3 feedback
+  function rowLetter(r) {
+    let s = "";
+    let n = r;
+    do {
+      s = String.fromCharCode(65 + (n % 26)) + s;
+      n = Math.floor(n / 26) - 1;
+    } while (n >= 0);
+    return s;
+  }
+
+  // Exact mirror of src/tiling.js for instant live Step 3 blueprint & sheet-count feedback
   function estimateTiling(wCm, hCm, paperId, nColors) {
     const paper = PAPER_MM[paperId] || PAPER_MM.A4;
     const wMm = wCm * 10;
@@ -189,10 +202,12 @@
       const uH = pH - 26;
       const cols = wMm <= uW + 0.05 ? 1 : 1 + Math.ceil((wMm - uW) / (uW - OVERLAP_MM));
       const rows = hMm <= uH + 0.05 ? 1 : 1 + Math.ceil((hMm - uH) / (uH - OVERLAP_MM));
+      const tileW = cols === 1 ? wMm : (wMm + (cols - 1) * OVERLAP_MM) / cols;
+      const tileH = rows === 1 ? hMm : (hMm + (rows - 1) * OVERLAP_MM) / rows;
       const count = cols * rows;
       const match = (pW >= pH) === (wMm >= hMm);
       const waste = count * pW * pH - wMm * hMm;
-      return { cols, rows, count, match, waste, landscape: pW >= pH };
+      return { cols, rows, count, tileW, tileH, match, waste, landscape: pW >= pH };
     };
     const pCand = evalCand(paper.shortMm, paper.longMm);
     const lCand = evalCand(paper.longMm, paper.shortMm);
@@ -209,6 +224,8 @@
     const refPages = 1;
     return {
       ...best,
+      wMm,
+      hMm,
       totalPages: mapPages + best.count + recipePages + refPages,
     };
   }
@@ -250,40 +267,245 @@
   function updateTilingSummary() {
     const colCount = state.hasPaintedPreview ? state.lastPreviewPaletteCount : state.nColors;
     const est = estimateTiling(state.canvasWCm, state.canvasHCm, state.paperId, colCount);
+    approvedSummaryText.textContent = `${colCount} cores · ${fmtCm(state.canvasWCm)}×${fmtCm(state.canvasHCm)} cm`;
     if (est.count === 1) {
       tilingSummary.innerHTML = `<strong>1 folha ${state.paperId} (sem emendas)</strong> · ${est.totalPages} páginas no total`;
     } else {
       tilingSummary.innerHTML = `<strong>${est.count} folhas ${state.paperId} (${est.cols}×${est.rows})</strong> · ${est.totalPages} páginas no total`;
     }
-    updateApprovedThumbCrop();
+    drawPrintBlueprint(est);
   }
 
-  function updateApprovedThumbCrop() {
-    if (!state.hasPaintedPreview || livePaintedCanvas.width === 0) {
-      if (state.framedPreviewUrl) approvedThumbImg.src = state.framedPreviewUrl;
-      return;
-    }
-    const srcW = livePaintedCanvas.width;
-    const srcH = livePaintedCanvas.height;
+  function drawRoundedRectCtx(ctx, x, y, w, h, r) {
+    const rad = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.lineTo(x + w - rad, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+    ctx.lineTo(x + w, y + h - rad);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+    ctx.lineTo(x + rad, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+    ctx.lineTo(x, y + rad);
+    ctx.quadraticCurveTo(x, y, x + rad, y);
+    ctx.closePath();
+  }
+
+  function computeBlueprintMetrics(srcW, srcH) {
     const targetRatio = state.canvasWCm / Math.max(1, state.canvasHCm);
     const srcRatio = srcW / Math.max(1, srcH);
+    let cx = 0, cy = 0, cw = srcW, ch = srcH;
+    let panAxis = null;
 
-    let sx = 0, sy = 0, sw = srcW, sh = srcH;
-    if (srcRatio > targetRatio) {
-      sw = Math.round(srcH * targetRatio);
-      sx = Math.round((srcW - sw) / 2);
-    } else if (srcRatio < targetRatio) {
-      sh = Math.round(srcW / targetRatio);
-      sy = Math.round((srcH - sh) * 0.4);
+    if (srcRatio > targetRatio + 0.006) {
+      cw = srcH * targetRatio;
+      cx = (srcW - cw) * state.cropOffsetX;
+      panAxis = "x";
+    } else if (srcRatio < targetRatio - 0.006) {
+      ch = srcW / targetRatio;
+      cy = (srcH - ch) * state.cropOffsetY;
+      panAxis = "y";
+    }
+    return { cx, cy, cw, ch, panAxis };
+  }
+
+  /**
+   * Draw live Step 3 blueprint showing:
+   *  1) Full painted artwork with dimmed crop zones outside the chosen canvas aspect ratio
+   *  2) Exact A4/A3 sheet split seams + A1..Cn labels inside the active canvas frame
+   */
+  function drawPrintBlueprint(estOverride = null) {
+    const src =
+      state.hasPaintedPreview && livePaintedCanvas.width > 0
+        ? livePaintedCanvas
+        : liveOriginalImg.complete && liveOriginalImg.naturalWidth > 0
+        ? liveOriginalImg
+        : null;
+    if (!src) return;
+
+    const srcW = src.width || src.naturalWidth;
+    const srcH = src.height || src.naturalHeight;
+    if (!srcW || !srcH) return;
+
+    const scale = 2; // HiDPI sharp vector overlays
+    const W = srcW * scale;
+    const H = srcH * scale;
+    if (printPreviewCanvas.width !== W || printPreviewCanvas.height !== H) {
+      printPreviewCanvas.width = W;
+      printPreviewCanvas.height = H;
     }
 
-    const thumb = document.createElement("canvas");
-    thumb.width = 120;
-    thumb.height = Math.max(40, Math.round(120 / targetRatio));
-    const ctx = thumb.getContext("2d");
-    ctx.drawImage(livePaintedCanvas, sx, sy, sw, sh, 0, 0, thumb.width, thumb.height);
-    approvedThumbImg.src = thumb.toDataURL("image/jpeg", 0.9);
+    const ratio = srcW / Math.max(1, srcH);
+    printPreviewCanvas.style.width = `min(100%, calc(var(--bp-max-h) * ${ratio.toFixed(4)}))`;
+
+    const ctx = printPreviewCanvas.getContext("2d");
+    ctx.clearRect(0, 0, W, H);
+    ctx.drawImage(src, 0, 0, W, H);
+
+    const { cx, cy, cw, ch, panAxis } = computeBlueprintMetrics(W, H);
+    const hasCrop = panAxis !== null;
+
+    printPreviewCanvas.classList.toggle("is-pannable-x", panAxis === "x");
+    printPreviewCanvas.classList.toggle("is-pannable-y", panAxis === "y");
+    cropHintText.classList.toggle("hidden", !hasCrop);
+
+    // 1. Dim cropped-out strips so Mom clearly sees what gets cut!
+    if (hasCrop) {
+      ctx.fillStyle = "rgba(18, 14, 11, 0.64)";
+      if (panAxis === "x") {
+        if (cx > 0.5) ctx.fillRect(0, 0, cx, H);
+        const rx = cx + cw;
+        if (rx < W - 0.5) ctx.fillRect(rx, 0, W - rx, H);
+      } else {
+        if (cy > 0.5) ctx.fillRect(0, 0, W, cy);
+        const by = cy + ch;
+        if (by < H - 0.5) ctx.fillRect(0, by, W, H - by);
+      }
+    }
+
+    // 2. Draw exact A4 / A3 tile splits inside the active canvas crop frame
+    const colCount = state.hasPaintedPreview ? state.lastPreviewPaletteCount : state.nColors;
+    const est = estOverride || estimateTiling(state.canvasWCm, state.canvasHCm, state.paperId, colCount);
+    const halfOv = OVERLAP_MM / 2;
+    const stepX = est.cols === 1 ? est.tileW : est.tileW - OVERLAP_MM;
+    const stepY = est.rows === 1 ? est.tileH : est.tileH - OVERLAP_MM;
+
+    if (est.count > 1) {
+      // Interior vertical seam lines
+      for (let c = 1; c < est.cols; c++) {
+        const seamMm = c * stepX + halfOv;
+        const sx = cx + (seamMm / est.wMm) * cw;
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(sx, cy);
+        ctx.lineTo(sx, cy + ch);
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.92)";
+        ctx.lineWidth = 4;
+        ctx.stroke();
+        ctx.setLineDash([10, 7]);
+        ctx.strokeStyle = "#B85233";
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Interior horizontal seam lines
+      for (let r = 1; r < est.rows; r++) {
+        const seamMm = r * stepY + halfOv;
+        const sy = cy + (seamMm / est.hMm) * ch;
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(cx, sy);
+        ctx.lineTo(cx + cw, sy);
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.92)";
+        ctx.lineWidth = 4;
+        ctx.stroke();
+        ctx.setLineDash([10, 7]);
+        ctx.strokeStyle = "#B85233";
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Centered white sheet badges (A1, A2, B1, B2...)
+      const minCell = Math.min(cw / est.cols, ch / est.rows);
+      const fontSize = Math.max(18, Math.min(28, Math.round(minCell * 0.24)));
+      ctx.font = `700 ${fontSize}px "Plus Jakarta Sans", -apple-system, sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+
+      for (let r = 0; r < est.rows; r++) {
+        const y0Mm = r === 0 ? 0 : r * stepY + halfOv;
+        const y1Mm = r === est.rows - 1 ? est.hMm : (r + 1) * stepY + halfOv;
+        for (let c = 0; c < est.cols; c++) {
+          const x0Mm = c === 0 ? 0 : c * stepX + halfOv;
+          const x1Mm = c === est.cols - 1 ? est.wMm : (c + 1) * stepX + halfOv;
+
+          const tx = cx + (((x0Mm + x1Mm) * 0.5) / est.wMm) * cw;
+          const ty = cy + (((y0Mm + y1Mm) * 0.5) / est.hMm) * ch;
+          const code = `${rowLetter(r)}${c + 1}`;
+          const tw = ctx.measureText(code).width;
+          const pw = tw + fontSize * 0.95;
+          const ph = fontSize * 1.48;
+
+          ctx.save();
+          ctx.shadowColor = "rgba(0, 0, 0, 0.26)";
+          ctx.shadowBlur = 8;
+          ctx.shadowOffsetY = 2;
+          drawRoundedRectCtx(ctx, tx - pw / 2, ty - ph / 2, pw, ph, ph * 0.35);
+          ctx.fillStyle = "rgba(255, 255, 255, 0.95)";
+          ctx.fill();
+          ctx.restore();
+
+          drawRoundedRectCtx(ctx, tx - pw / 2, ty - ph / 2, pw, ph, ph * 0.35);
+          ctx.strokeStyle = "#B85233";
+          ctx.lineWidth = 2;
+          ctx.stroke();
+
+          ctx.fillStyle = "#221E1A";
+          ctx.fillText(code, tx, ty + 1);
+        }
+      }
+    }
+
+    // 3. Active canvas outer frame (crisp white + terracotta accent)
+    ctx.save();
+    ctx.strokeStyle = "#FFFFFF";
+    ctx.lineWidth = 4;
+    ctx.strokeRect(cx + 2, cy + 2, cw - 4, ch - 4);
+    ctx.strokeStyle = "#B85233";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(cx + 2, cy + 2, cw - 4, ch - 4);
+    ctx.restore();
   }
+
+  // Interactive drag-to-reframe on the Step 3 blueprint canvas (touch + mouse)
+  let dragState = null;
+  printPreviewCanvas.addEventListener("pointerdown", (e) => {
+    const W = printPreviewCanvas.width;
+    const H = printPreviewCanvas.height;
+    if (!W || !H) return;
+    const { cw, ch, panAxis } = computeBlueprintMetrics(W, H);
+    if (!panAxis) return;
+
+    const rect = printPreviewCanvas.getBoundingClientRect();
+    dragState = {
+      pointerId: e.pointerId,
+      panAxis,
+      startX: e.clientX,
+      startY: e.clientY,
+      startOffsetX: state.cropOffsetX,
+      startOffsetY: state.cropOffsetY,
+      slackPxX: ((W - cw) / W) * rect.width,
+      slackPxY: ((H - ch) / H) * rect.height,
+    };
+    try {
+      printPreviewCanvas.setPointerCapture(e.pointerId);
+    } catch (_) {}
+  });
+
+  printPreviewCanvas.addEventListener("pointermove", (e) => {
+    if (!dragState || e.pointerId !== dragState.pointerId) return;
+    if (dragState.panAxis === "x" && dragState.slackPxX > 1) {
+      const dx = e.clientX - dragState.startX;
+      state.cropOffsetX = Math.max(0, Math.min(1, dragState.startOffsetX + dx / dragState.slackPxX));
+      drawPrintBlueprint();
+    } else if (dragState.panAxis === "y" && dragState.slackPxY > 1) {
+      const dy = e.clientY - dragState.startY;
+      state.cropOffsetY = Math.max(0, Math.min(1, dragState.startOffsetY + dy / dragState.slackPxY));
+      drawPrintBlueprint();
+    }
+  });
+
+  function endBlueprintDrag(e) {
+    if (!dragState || e.pointerId !== dragState.pointerId) return;
+    try {
+      printPreviewCanvas.releasePointerCapture(e.pointerId);
+    } catch (_) {}
+    dragState = null;
+  }
+  printPreviewCanvas.addEventListener("pointerup", endBlueprintDrag);
+  printPreviewCanvas.addEventListener("pointercancel", endBlueprintDrag);
 
   function showError(msg) {
     if (!msg) {
@@ -356,10 +578,7 @@
   });
 
   function updateApprovedSummary() {
-    const colCount = state.hasPaintedPreview ? state.lastPreviewPaletteCount : state.nColors;
-    approvedSummaryText.textContent = `${colCount} cores`;
     syncCanvasPresetsOrientation(false);
-    updateApprovedThumbCrop();
   }
 
   function renderBaseTubes() {
@@ -500,7 +719,15 @@
   /**
    * Rotate photo and optionally center-crop to exact targetAspect (canvasW / canvasH).
    */
-  function extractWorkingRgb(img, deg, maxDim, includeDataUrl = true, targetAspect = null) {
+  function extractWorkingRgb(
+    img,
+    deg,
+    maxDim,
+    includeDataUrl = true,
+    targetAspect = null,
+    cropOffsetX = 0.5,
+    cropOffsetY = 0.4
+  ) {
     const normDeg = ((deg % 360) + 360) % 360;
     const swap = normDeg === 90 || normDeg === 270;
     const nw = img.naturalWidth || img.width;
@@ -529,13 +756,12 @@
       const srcRatio = rw / Math.max(1, rh);
       let cx = 0, cy = 0, cw = rw, ch = rh;
 
-      if (srcRatio > targetAspect) {
+      if (srcRatio > targetAspect + 0.006) {
         cw = Math.max(32, Math.round(rh * targetAspect));
-        cx = Math.round((rw - cw) / 2);
-      } else if (srcRatio < targetAspect) {
+        cx = Math.round((rw - cw) * cropOffsetX);
+      } else if (srcRatio < targetAspect - 0.006) {
         ch = Math.max(32, Math.round(rw / targetAspect));
-        // Bias vertical crop slightly upper (40%) so portrait heads are preserved
-        cy = Math.round((rh - ch) * 0.4);
+        cy = Math.round((rh - ch) * cropOffsetY);
       }
 
       const outScale = Math.min(1, maxDim / Math.max(cw, ch));
@@ -669,6 +895,8 @@
       state.photoId += 1;
       state.workerPhotoKey = null;
       state.hasPaintedPreview = false;
+      state.cropOffsetX = 0.5;
+      state.cropOffsetY = 0.4;
       setLiveCompareSplit(42);
       syncCanvasPresetsOrientation(true);
       goToStep(2);
@@ -717,6 +945,8 @@
 
   rotateRightBtn.addEventListener("click", () => {
     state.rotate = (state.rotate + 90) % 360;
+    state.cropOffsetX = 0.5;
+    state.cropOffsetY = 0.4;
     syncCanvasPresetsOrientation(true);
     requestLivePreview(true);
   });
@@ -819,7 +1049,9 @@
           state.rotate,
           workLong,
           true,
-          targetAspect
+          targetAspect,
+          state.cropOffsetX,
+          state.cropOffsetY
         );
         state.framedPreviewUrl = dataUrl;
 
