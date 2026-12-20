@@ -630,7 +630,7 @@ function nameColorPt(rgb) {
     if (a >= 9 && hue < 65) return "Pele Iluminada";
     if (hue >= 100 && hue <= 175) return "Verde Menta Suave";
     if (hue > 175 && hue <= 275) return "Azul Céu Claro";
-    return b >= 11 ? "Creme Suéter" : "Bege Claro";
+    return b >= 11 ? "Creme Baunilha" : "Bege Claro";
   }
 
   // Greens (for landscapes/plants!)

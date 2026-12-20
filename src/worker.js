@@ -12,6 +12,7 @@ import {
   renderPreviewFromSession,
 } from "./pbnCore";
 import { PIGMENTS, solvePaletteRecipes } from "./pigmentMixer";
+import { COLOR_STYLES } from "./colorStyles";
 import { buildClientPdf } from "./pdfClientBuilder";
 
 let cachedFonts = null;
@@ -38,6 +39,7 @@ self.onmessage = async (event) => {
   if (msg.type === "getConfig") {
     self.postMessage({
       type: "config",
+      colorStyles: COLOR_STYLES,
       basePigments: PIGMENTS.map((p) => ({
         id: p.id,
         name_pt: p.name_pt,
@@ -54,7 +56,7 @@ self.onmessage = async (event) => {
   if (msg.type === "preview") {
     const t0 = performance.now();
     try {
-      const { requestId, photoKey, preset, nColors } = msg;
+      const { requestId, photoKey, preset, nColors, colorStyle, styleIntensity } = msg;
       if (msg.rgbBuffer) {
         const rawRgb = new Uint8Array(msg.rgbBuffer);
         previewCache = {
@@ -71,7 +73,12 @@ self.onmessage = async (event) => {
         return;
       }
 
-      const res = renderPreviewFromSession(previewCache.session, { preset, nColors });
+      const res = renderPreviewFromSession(previewCache.session, {
+        preset,
+        nColors,
+        colorStyle,
+        styleIntensity,
+      });
       const rgbaCopy = res.rgba.slice();
       self.postMessage(
         {
@@ -113,6 +120,8 @@ self.onmessage = async (event) => {
       height,
       preset,
       nColors,
+      colorStyle,
+      styleIntensity,
       tintedCanvas,
       canvasWMm,
       canvasHMm,
@@ -125,7 +134,7 @@ self.onmessage = async (event) => {
       rawRgb,
       width,
       height,
-      { preset, nColors, tintedCanvas, canvasWMm, canvasHMm, paperId },
+      { preset, nColors, colorStyle, styleIntensity, tintedCanvas, canvasWMm, canvasHMm, paperId },
       postProgress
     );
 
@@ -147,7 +156,8 @@ self.onmessage = async (event) => {
 
     const wCmInt = Math.round(pbn.canvasWMm / 10);
     const hCmInt = Math.round(pbn.canvasHMm / 10);
-    const filename = `Pintura_por_Numero_${wCmInt}x${hCmInt}cm_${pbn.tiling.paperId}_${recipes.length}_cores.pdf`;
+    const styleSlug = colorStyle && colorStyle !== "natural" ? `_${colorStyle}` : "";
+    const filename = `Pintura_por_Numero_${wCmInt}x${hCmInt}cm_${pbn.tiling.paperId}${styleSlug}_${recipes.length}_cores.pdf`;
     const paintedCopy = pbn.paintedPng.slice();
     const pdfCopy = pdfBytes.slice();
 
@@ -166,6 +176,7 @@ self.onmessage = async (event) => {
           cols: pbn.tiling.cols,
           rows: pbn.tiling.rows,
           totalPages,
+          colorStyle: colorStyle || "natural",
           tintedCanvas: pbn.tintedCanvas,
           meanDeltaE: meanDe,
           pdfSizeKb: Math.round(pdfCopy.byteLength / 1024),
