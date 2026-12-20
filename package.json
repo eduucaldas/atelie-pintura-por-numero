@@ -1,0 +1,13 @@
+{
+  "name": "atelie-pintura-por-numero",
+  "version": "1.0.0",
+  "private": true,
+  "description": "100% client-side Paint-by-Numbers A3 Vector PDF & Acrylic Recipe Studio for GitHub Pages",
+  "scripts": {
+    "build": "bun build src/worker.js --outfile=worker.bundle.js --target=browser --format=iife --minify"
+  },
+  "devDependencies": {
+    "@pdf-lib/fontkit": "^1.1.1",
+    "pdf-lib": "^1.17.1"
+  }
+}

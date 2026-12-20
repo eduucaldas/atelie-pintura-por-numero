@@ -1,0 +1,19 @@
+{
+  "name": "Ateliê Pintura por Número",
+  "short_name": "Ateliê PBN",
+  "description": "Transforme fotos em Pintura por Número A3 com tela vetorial e receitas de mistura de tintas acrílicas — 100% no seu aparelho.",
+  "lang": "pt-BR",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#FAF6F0",
+  "theme_color": "#B85233",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

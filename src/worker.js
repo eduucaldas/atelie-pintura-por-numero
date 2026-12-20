@@ -1,0 +1,116 @@
+"use strict";
+
+/**
+ * Browser Web Worker entry point — executes the entire Paint-by-Numbers pipeline
+ * (segmentation, vectorization, Kubelka-Munk recipes, and 3-page A3 PDF generation)
+ * off the main UI thread so phones and tablets stay silky smooth!
+ */
+
+import { runPbnFromRgb } from "./pbnCore";
+import { PIGMENTS, solvePaletteRecipes } from "./pigmentMixer";
+import { buildClientA3Pdf } from "./pdfClientBuilder";
+
+let cachedFonts = null;
+
+async function loadFonts(fontRegularUrl, fontBoldUrl) {
+  if (cachedFonts) return cachedFonts;
+  const [r1, r2] = await Promise.all([fetch(fontRegularUrl), fetch(fontBoldUrl)]);
+  if (!r1.ok || !r2.ok) {
+    throw new Error("Não foi possível carregar as fontes tipográficas para o PDF.");
+  }
+  const [regBuf, boldBuf] = await Promise.all([r1.arrayBuffer(), r2.arrayBuffer()]);
+  cachedFonts = {
+    regular: new Uint8Array(regBuf),
+    bold: new Uint8Array(boldBuf),
+  };
+  return cachedFonts;
+}
+
+self.onmessage = async (event) => {
+  const msg = event.data;
+  if (!msg) return;
+
+  if (msg.type === "getConfig") {
+    self.postMessage({
+      type: "config",
+      basePigments: PIGMENTS.map((p) => ({
+        id: p.id,
+        name_pt: p.name_pt,
+        short_pt: p.short_pt,
+        name_en: p.name_en,
+        code: p.code,
+        swatch_hex: p.swatch_hex,
+      })),
+    });
+    return;
+  }
+
+  if (msg.type !== "generate") return;
+
+  const t0 = performance.now();
+  const postProgress = (pct, text) => {
+    self.postMessage({ type: "progress", progress: pct, message: text });
+  };
+
+  try {
+    const rawRgb = new Uint8Array(msg.rgbBuffer);
+    const { width, height, preset, nColors, tintedCanvas, fontRegularUrl, fontBoldUrl } = msg;
+
+    const pbn = runPbnFromRgb(
+      rawRgb,
+      width,
+      height,
+      { preset, nColors, tintedCanvas },
+      postProgress
+    );
+
+    postProgress(84, "Calculando receitas físicas de mistura das tintas...");
+    const recipes = solvePaletteRecipes(pbn.colorStats);
+    const meanDe =
+      Math.round(
+        (recipes.reduce((s, r) => s + r.delta_e, 0) / Math.max(1, recipes.length)) * 100
+      ) / 100;
+
+    postProgress(91, "Montando PDF vetorial A3 de 3 páginas...");
+    const fonts = await loadFonts(fontRegularUrl, fontBoldUrl);
+    const pdfBytes = await buildClientA3Pdf(pbn, recipes, fonts.regular, fonts.bold);
+
+    const filename = `Pintura_por_Numero_${pbn.presetId}_${recipes.length}_cores_A3.pdf`;
+    const paintedCopy = pbn.paintedPng.slice();
+    const pdfCopy = pdfBytes.slice();
+
+    self.postMessage(
+      {
+        type: "done",
+        meta: {
+          presetId: pbn.presetId,
+          titlePt: pbn.titlePt,
+          subtitlePt: pbn.subtitlePt,
+          nColors: recipes.length,
+          nRegions: pbn.regions.length,
+          nLabels: pbn.placements.length,
+          isLandscape: pbn.isLandscape,
+          a3W: pbn.a3W,
+          a3H: pbn.a3H,
+          canvasWMm: pbn.canvasWMm,
+          canvasHMm: pbn.canvasHMm,
+          tintedCanvas: pbn.tintedCanvas,
+          meanDeltaE: meanDe,
+          pdfSizeKb: Math.round(pdfCopy.byteLength / 1024),
+          durationSec: Math.round((performance.now() - t0) / 100) / 10,
+          filename,
+        },
+        recipes,
+        outlineSvg: pbn.outlineSvg,
+        paintedPngBuffer: paintedCopy.buffer,
+        pdfBuffer: pdfCopy.buffer,
+      },
+      [paintedCopy.buffer, pdfCopy.buffer]
+    );
+  } catch (err) {
+    self.postMessage({
+      type: "error",
+      error: (err && err.message) || "Erro ao gerar a pintura por número no navegador.",
+    });
+  }
+};

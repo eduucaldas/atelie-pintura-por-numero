@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Ateliê Pintura por Número — Transforme suas fotos em quadros A3</title>
+  <meta name="description" content="Escolha uma foto no celular ou tablet e gere na hora um PDF A3 pronto para imprimir com tela numerada em vetor, gabarito colorido e receitas exatas de mistura de tintas acrílicas." />
+  <meta name="theme-color" content="#FAF6F0" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Ateliê por Número" />
+  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="26" height="26" viewBox="0 0 28 28" fill="none">
+            <rect x="2" y="2" width="24" height="24" rx="7" fill="#B85233" />
+            <circle cx="10.5" cy="11" r="3.2" fill="#F6E5C8" />
+            <circle cx="18" cy="10.5" r="2.3" fill="#E8A589" />
+            <circle cx="16.5" cy="18" r="3.5" fill="#7D96A8" />
+            <circle cx="9.5" cy="18.2" r="2.1" fill="#423022" />
+          </svg>
+        </span>
+        <div>
+          <p class="brand-name">Ateliê por Número</p>
+          <p class="brand-tag">Fotos prontas para pintar em A3</p>
+        </div>
+      </div>
+      <a href="#como-funciona" class="header-link">Como funciona</a>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <section class="hero">
+      <h1>Transforme qualquer foto em uma Pintura por Número</h1>
+      <p class="hero-lead">
+        Escolha uma foto da galeria, ajuste o estilo que preferir e receba um
+        <strong>PDF A3 de 3 páginas</strong> com o desenho numerado, o gabarito colorido
+        e a receita passo a passo para misturar cada cor com 8 tintas básicas.
+      </p>
+    </section>
+
+    <!-- STEP 1 & 2: UPLOAD + STUDIO CONTROLS -->
+    <section id="studioSection" class="studio-grid" aria-label="Configuração da pintura">
+      <!-- Upload / Photo Frame Card -->
+      <div class="card photo-card">
+        <div class="card-head">
+          <span class="step-num">1</span>
+          <div>
+            <h2>Escolha a sua foto</h2>
+            <p class="muted">Retratos, família, pets ou paisagens bem iluminadas</p>
+          </div>
+        </div>
+
+        <input
+          id="photoInput"
+          type="file"
+          accept="image/*"
+          class="sr-only"
+          aria-label="Selecionar foto da galeria"
+        />
+
+        <!-- Empty Dropzone -->
+        <label id="dropzone" for="photoInput" class="dropzone" tabindex="0">
+          <span class="dropzone-icon" aria-hidden="true">
+            <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="18" height="18" rx="3" />
+              <circle cx="8.5" cy="8.5" r="1.5" />
+              <path d="M21 15l-5-5L5 21" />
+            </svg>
+          </span>
+          <span class="dropzone-title">Toque aqui para escolher uma foto</span>
+          <span class="dropzone-sub">Da galeria do celular, tablet ou computador (JPG, PNG, WebP)</span>
+          <span class="btn btn-primary btn-inline">Abrir galeria de fotos</span>
+        </label>
+
+        <!-- Loaded Photo Preview + Rotate Controls -->
+        <div id="photoPreviewWrap" class="photo-preview-wrap hidden">
+          <div class="preview-stage">
+            <img id="photoPreviewImg" alt="Prévia da foto selecionada" />
+            <div id="zoomFrameOverlay" class="zoom-frame-overlay hidden" aria-hidden="true">
+              <span>Área do zoom</span>
+            </div>
+          </div>
+          <div class="photo-toolbar">
+            <button id="rotateLeftBtn" type="button" class="btn btn-secondary btn-compact">
+              <span aria-hidden="true">↶</span> Girar esq.
+            </button>
+            <button id="rotateRightBtn" type="button" class="btn btn-secondary btn-compact">
+              Girar 90° <span aria-hidden="true">↻</span>
+            </button>
+            <label for="photoInput" class="btn btn-ghost btn-compact">Trocar foto</label>
+          </div>
+          <p id="photoHint" class="photo-hint">
+            Dica: se a foto ficou deitada, toque em <strong>Girar 90° ↻</strong> até os rostos ficarem em pé.
+          </p>
+        </div>
+      </div>
+
+      <!-- Controls Card -->
+      <div class="card controls-card">
+        <div class="card-head">
+          <span class="step-num">2</span>
+          <div>
+            <h2>Escolha o estilo da pintura</h2>
+            <p class="muted">Você pode gerar quantas versões quiser para comparar</p>
+          </div>
+        </div>
+
+        <fieldset class="field-group">
+          <legend class="field-label">Nível de detalhe</legend>
+          <div class="preset-list" role="radiogroup" aria-label="Estilo da pintura">
+            <button type="button" class="preset-btn active" data-preset="classico" data-colors="20" aria-pressed="true">
+              <span class="preset-top">
+                <strong>Clássico Equilibrado</strong>
+                <span class="preset-tag">20 cores</span>
+              </span>
+              <span class="preset-desc">Ótimo equilíbrio entre rostos expressivos e áreas confortáveis de pintar.</span>
+            </button>
+            <button type="button" class="preset-btn" data-preset="detalhado" data-colors="28" aria-pressed="false">
+              <span class="preset-top">
+                <strong>Retrato Detalhado</strong>
+                <span class="preset-tag">28 cores</span>
+              </span>
+              <span class="preset-desc">Mais nuances de pele, volume nas roupas e acabamento bem realista.</span>
+            </button>
+            <button type="button" class="preset-btn" data-preset="artistico" data-colors="16" aria-pressed="false">
+              <span class="preset-top">
+                <strong>Artístico &amp; Relaxante</strong>
+                <span class="preset-tag">16 cores</span>
+              </span>
+              <span class="preset-desc">Menos tintas para misturar, formas amplas e cores levemente mais vivas.</span>
+            </button>
+          </div>
+        </fieldset>
+
+        <div class="field-group">
+          <div class="slider-header">
+            <label for="colorsSlider" class="field-label">Quantidade de cores</label>
+            <span id="colorsValue" class="slider-badge">20 cores</span>
+          </div>
+          <input id="colorsSlider" type="range" min="12" max="32" step="1" value="20" class="range-input" />
+          <div class="slider-scale">
+            <span>12 (mais simples)</span>
+            <span>32 (mais fiel)</span>
+          </div>
+        </div>
+
+        <div class="two-col-controls">
+          <div class="field-group">
+            <span class="field-label">Enquadramento</span>
+            <div class="segmented" role="group" aria-label="Enquadramento">
+              <button type="button" class="seg-btn active" data-framing="full">Foto inteira</button>
+              <button type="button" class="seg-btn" data-framing="zoom">Zoom suave</button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <span class="field-label">Fundo da folha (Pág. 1)</span>
+            <div class="segmented" role="group" aria-label="Fundo da tela numerada">
+              <button type="button" class="seg-btn active" data-tinted="false">Branco clássico</button>
+              <button type="button" class="seg-btn" data-tinted="true">Pastel suave</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="errorBanner" class="alert-banner hidden" role="alert"></div>
+
+        <button id="generateBtn" type="button" class="btn btn-primary btn-large" disabled>
+          Criar Pintura por Número (PDF A3)
+        </button>
+        <p class="submit-note">
+          Leva cerca de 10 a 20 segundos direto no seu aparelho — suas fotos nunca são enviadas para nenhum servidor.
+        </p>
+      </div>
+    </section>
+
+    <!-- PROGRESS CARD -->
+    <section id="progressSection" class="card progress-card hidden" aria-live="polite">
+      <div class="spinner-ring" aria-hidden="true"></div>
+      <h2 id="progressTitle">Preparando a sua tela...</h2>
+      <p id="progressMessage" class="muted">Lendo a foto e organizando as cores</p>
+      <div class="progress-track">
+        <div id="progressBar" class="progress-fill" style="width: 6%"></div>
+      </div>
+      <p id="progressPct" class="progress-pct">6%</p>
+    </section>
+
+    <!-- RESULTS WORKSPACE -->
+    <section id="resultsSection" class="results-wrap hidden" aria-label="Resultado pronto">
+      <!-- Top Action & Download Summary -->
+      <div class="card download-banner">
+        <div class="download-info">
+          <p class="eyebrow">Sua pintura ficou pronta</p>
+          <h2 id="resultHeading">Clássico Equilibrado · 20 cores</h2>
+          <p id="resultStats" class="muted">280 áreas numeradas · A3 Paisagem (36,4 × 27,3 cm)</p>
+        </div>
+        <div class="download-actions">
+          <a id="downloadPdfBtn" href="#" class="btn btn-primary btn-large" download>
+            Baixar PDF A3 (3 páginas)
+          </a>
+          <a id="viewPdfBtn" href="#" target="_blank" rel="noopener" class="btn btn-secondary">
+            Abrir PDF no navegador
+          </a>
+          <button id="tryAnotherBtn" type="button" class="btn btn-ghost">
+            Testar outra opção com esta foto
+          </button>
+        </div>
+      </div>
+
+      <!-- Interactive Visual Previewer -->
+      <div class="card viewer-card">
+        <div class="viewer-header">
+          <div class="viewer-tabs" role="tablist" aria-label="Modo de visualização">
+            <button type="button" class="tab-btn active" data-tab="painted" role="tab" aria-selected="true">
+              Resultado Pintado
+            </button>
+            <button type="button" class="tab-btn" data-tab="outline" role="tab" aria-selected="false">
+              Tela Numerada
+            </button>
+            <button type="button" class="tab-btn" data-tab="compare" role="tab" aria-selected="false">
+              Antes e Depois
+            </button>
+          </div>
+          <div id="zoomControls" class="zoom-controls hidden">
+            <button id="zoomOutBtn" type="button" class="btn btn-secondary btn-icon" aria-label="Diminuir zoom">−</button>
+            <span id="zoomLabel" class="zoom-label">100%</span>
+            <button id="zoomInBtn" type="button" class="btn btn-secondary btn-icon" aria-label="Aumentar zoom">+</button>
+          </div>
+        </div>
+
+        <!-- Tab 1: Painted Preview -->
+        <div id="panelPainted" class="viewer-panel">
+          <img id="resultPaintedImg" alt="Prévia do resultado final pintado" class="viewer-img" />
+        </div>
+
+        <!-- Tab 2: Zoomable Vector Outline -->
+        <div id="panelOutline" class="viewer-panel outline-scroll hidden">
+          <div id="outlineZoomBox" class="outline-zoom-box">
+            <img id="resultOutlineImg" alt="Tela numerada com linhas e números" class="viewer-img" />
+          </div>
+          <p class="viewer-hint">Use os botões <strong>+ / −</strong> acima ou deslize com o dedo para conferir os números de perto.</p>
+        </div>
+
+        <!-- Tab 3: Interactive Touch Before/After Slider -->
+        <div id="panelCompare" class="viewer-panel hidden">
+          <div id="compareBox" class="compare-box">
+            <img id="compareAfterImg" alt="Resultado pintado" class="compare-img" />
+            <div id="compareBeforeWrap" class="compare-before-wrap">
+              <img id="compareBeforeImg" alt="Foto original" class="compare-img" />
+            </div>
+            <div id="compareHandle" class="compare-handle" aria-hidden="true">
+              <span class="compare-knob">⇆</span>
+            </div>
+            <input
+              id="compareRange"
+              type="range"
+              min="0"
+              max="100"
+              value="50"
+              class="compare-range"
+              aria-label="Comparar foto original com pintura"
+            />
+          </div>
+          <div class="compare-labels">
+            <span>Foto original</span>
+            <span>Arraste para comparar</span>
+            <span>Pintura pronta</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Color Palette & Acrylic Mixing Recipes -->
+      <div class="card recipes-card">
+        <div class="recipes-head">
+          <div>
+            <h2>Receitas de Mistura das Tintas</h2>
+            <p class="muted">
+              Todas as cores abaixo usam apenas <strong>8 tubos básicos</strong> de tinta acrílica ou guache.
+              “1 parte” significa qualquer medida igual (uma ponta de espátula, gota ou pincelada).
+            </p>
+          </div>
+        </div>
+
+        <div id="baseTubesStrip" class="base-tubes-strip" aria-label="8 tubos base necessários"></div>
+        <div id="recipesGrid" class="recipes-grid"></div>
+      </div>
+    </section>
+
+    <!-- HOW IT WORKS SECTION -->
+    <section id="como-funciona" class="how-section">
+      <h2>O que vem no PDF A3 pronto para imprimir</h2>
+      <div class="how-grid">
+        <article class="how-item">
+          <span class="how-num">Página 1</span>
+          <h3>Tela Numerada em Vetor</h3>
+          <p>Traços suaves e nítidos em tamanho A3 com números sempre dentro das áreas — nunca borrados ao imprimir.</p>
+        </article>
+        <article class="how-item">
+          <span class="how-num">Página 2</span>
+          <h3>Guia de Cores &amp; Receitas</h3>
+          <p>Cada cor numerada com a receita exata em partes, barra visual de proporção e indicação de quanta tinta misturar.</p>
+        </article>
+        <article class="how-item">
+          <span class="how-num">Página 3</span>
+          <h3>Gabarito Colorido</h3>
+          <p>A obra pintada em tamanho real com números de conferência — perfeito para consultar a qualquer momento no cavalete.</p>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p>Ateliê Pintura por Número · 100% privado no seu navegador · Imprima o PDF em folha A3 em escala 100% (sem reduzir).</p>
+    </div>
+  </footer>
+
+  <script src="./app.js"></script>
+</body>
+</html>
